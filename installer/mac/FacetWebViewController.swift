@@ -16,6 +16,10 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     private let downloadHandler = FacetDownloadHandler()
     private var blobSaveMessageHandler: FacetBlobSaveMessageHandler?
     private var batchDownloadMessageHandler: FacetBatchDownloadMessageHandler?
+    private var batchProgressStack: NSStackView?
+    private var batchProgressBar: NSProgressIndicator?
+    private var batchStatusLabel: NSTextField?
+    private var batchCancelTarget: BlockTarget?
     private enum Phase { case loading, error, gallery }
     private var phase: Phase = .loading
     /// True après le premier chargement réussi de l’UI (SPA) : les erreurs blob/iframe ne doivent pas remplacer la galerie.
@@ -136,7 +140,12 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         // Detected côté Angular (`facetUsesMacWebView`) pour éviter blob: + `<a download>`.
         config.applicationNameForUserAgent = "FacetMacWebView/1"
         let bridgeFlag = WKUserScript(
-            source: "window.__FACET_MAC_WEBVIEW__=true;",
+            source: """
+            window.__FACET_MAC_WEBVIEW__=true;
+            window.__facetMacBatchFrame=function(u){var f=document.createElement('iframe');\
+            f.style.cssText='display:none;width:0;height:0;border:0';f.setAttribute('aria-hidden','true');\
+            f.src=u;document.body.appendChild(f);setTimeout(function(){f.remove();},120000);};
+            """,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         )
@@ -152,7 +161,12 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.isHidden = true
-        batchHandler.attach(webView: webView, window: window)
+        batchHandler.attach(
+            webView: webView,
+            window: window,
+            downloadHandler: downloadHandler,
+            progressHost: self
+        )
 
         overlayView = NSView()
         overlayView.translatesAutoresizingMaskIntoConstraints = false
@@ -390,10 +404,124 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         }
     }
 
+    // MARK: - Lot (overlay sibling, WKWebView inchangé sous le voile)
+
+    private func ensureBatchProgressStack() -> NSStackView {
+        if let batchProgressStack { return batchProgressStack }
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let title = NSTextField(labelWithString: "Téléchargement en cours…")
+        title.font = .boldSystemFont(ofSize: 16)
+        let status = NSTextField(labelWithString: "0 sur 0")
+        status.textColor = .secondaryLabelColor
+        batchStatusLabel = status
+        let bar = NSProgressIndicator()
+        bar.isIndeterminate = false
+        bar.minValue = 0
+        bar.doubleValue = 0
+        batchProgressBar = bar
+        stack.addArrangedSubview(title)
+        stack.addArrangedSubview(status)
+        stack.addArrangedSubview(bar)
+        overlayView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: overlayView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 300),
+        ])
+        batchProgressStack = stack
+        return stack
+    }
+}
+
+extension FacetWebViewController: FacetBatchProgressHosting {
+    func showBatchProgress(total: Int, onCancel: @escaping () -> Void) {
+        FacetBatchDiag.mark(.progressShow, "total=\(total)")
+        loadingStack.isHidden = true
+        errorStack.isHidden = true
+        overlayView.isHidden = false
+        overlayView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.32).cgColor
+        webView.isHidden = false
+        let stack = ensureBatchProgressStack()
+        stack.isHidden = false
+        batchProgressBar?.maxValue = Double(total)
+        batchProgressBar?.doubleValue = 0
+        batchStatusLabel?.stringValue = "0 sur \(total)"
+        let cancel = NSButton(title: "Annuler", target: nil, action: nil)
+        cancel.bezelStyle = .rounded
+        let holder = BlockTarget { onCancel() }
+        batchCancelTarget = holder
+        cancel.target = holder
+        cancel.action = #selector(BlockTarget.invoke)
+        while stack.arrangedSubviews.count > 3 {
+            stack.arrangedSubviews.last.map { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        }
+        stack.addArrangedSubview(cancel)
+    }
+
+    func updateBatchProgress(done: Int, total: Int, filename: String) {
+        batchProgressBar?.doubleValue = Double(done)
+        batchStatusLabel?.stringValue = "\(done) sur \(total) — \(filename)"
+    }
+
+    func hideBatchProgress() {
+        FacetBatchDiag.mark(.progressHide)
+        batchProgressStack?.isHidden = true
+        batchCancelTarget = nil
+        if phase == .gallery {
+            overlayView.isHidden = true
+            overlayView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        }
+    }
 }
 
 @available(macOS 11.3, *)
-private final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
+final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
+    private let batchLock = NSLock()
+    fileprivate var batchDirectory: URL?
+    fileprivate var batchItemContinuation: CheckedContinuation<Result<URL, Error>, Never>?
+    fileprivate var pendingBatchDestination: URL?
+    fileprivate var batchInFlight = false
+
+    func startBatchMode(directory: URL) {
+        batchLock.withLock { batchDirectory = directory }
+    }
+
+    func endBatchMode() {
+        batchLock.withLock {
+            batchDirectory = nil
+            finishBatchWaitLocked(.failure(BatchItemWaitError.cancelled))
+            pendingBatchDestination = nil
+            batchInFlight = false
+        }
+    }
+
+    func waitForBatchDownloadItem() async -> Result<URL, Error> {
+        await withCheckedContinuation { cont in
+            batchLock.withLock {
+                if batchItemContinuation != nil {
+                    finishBatchWaitLocked(.failure(BatchItemWaitError.cancelled))
+                }
+                batchItemContinuation = cont
+            }
+        }
+    }
+
+    private func finishBatchWaitLocked(_ result: Result<URL, Error>) {
+        let resume = batchItemContinuation
+        batchItemContinuation = nil
+        guard let resume else { return }
+        let deliver = { resume.resume(returning: result) }
+        if Thread.isMainThread {
+            deliver()
+        } else {
+            DispatchQueue.main.async(execute: deliver)
+        }
+    }
+
     func download(
         _ wkDownload: WKDownload,
         decideDestinationUsing response: URLResponse,
@@ -401,6 +529,22 @@ private final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
         completionHandler: @escaping (URL?) -> Void
     ) {
         DispatchQueue.main.async {
+            if let directory = self.batchDirectory {
+                if let http = response as? HTTPURLResponse, !(200 ... 299).contains(http.statusCode) {
+                    completionHandler(nil)
+                    FacetBatchDiag.mark(.downloadFail, "http \(http.statusCode)")
+                    self.failBatchItem(BatchItemWaitError.http(http.statusCode))
+                    return
+                }
+                let dest = FacetBatchFileNaming.uniqueURL(directory: directory, filename: suggestedFilename)
+                FacetBatchDiag.mark(.downloadDest, dest.lastPathComponent)
+                self.batchLock.withLock {
+                    self.pendingBatchDestination = dest
+                    self.batchInFlight = true
+                }
+                completionHandler(dest)
+                return
+            }
             let panel = NSSavePanel()
             panel.nameFieldStringValue = suggestedFilename
             panel.canCreateDirectories = true
@@ -415,13 +559,48 @@ private final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
         }
     }
 
+    func downloadDidFinish(_ download: WKDownload) {
+        DispatchQueue.main.async {
+            self.batchLock.withLock {
+                guard self.batchDirectory != nil, self.batchInFlight else { return }
+                self.batchInFlight = false
+                guard let dest = self.pendingBatchDestination else {
+                    self.finishBatchWaitLocked(.failure(BatchItemWaitError.empty))
+                    return
+                }
+                self.pendingBatchDestination = nil
+                FacetBatchDiag.mark(.downloadFinish, dest.lastPathComponent)
+                self.finishBatchWaitLocked(.success(dest))
+            }
+        }
+    }
+
     func download(_ wkDownload: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         DispatchQueue.main.async {
             let ns = error as NSError
+            self.batchLock.withLock {
+                if self.batchDirectory != nil, self.batchInFlight {
+                    FacetBatchDiag.mark(.downloadFail, error.localizedDescription)
+                    self.batchInFlight = false
+                    self.pendingBatchDestination = nil
+                    if ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError {
+                        self.finishBatchWaitLocked(.failure(BatchItemWaitError.cancelled))
+                    } else if error.localizedDescription.lowercased().contains("cancel") {
+                        self.finishBatchWaitLocked(.failure(BatchItemWaitError.cancelled))
+                    } else {
+                        self.finishBatchWaitLocked(.failure(error))
+                    }
+                    return
+                }
+            }
             if ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError { return }
             if error.localizedDescription.lowercased().contains("cancel") { return }
             Self.showSaveFailure(error.localizedDescription)
         }
+    }
+
+    private func failBatchItem(_ error: Error) {
+        batchLock.withLock { finishBatchWaitLocked(.failure(error)) }
     }
 
     /// Enregistrement demandé par le pont JS (`facetSaveBlob`) pour CSV / manifestes construits côté client.

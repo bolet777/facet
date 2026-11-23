@@ -3,7 +3,6 @@ import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { MatSnackBar, MatSnackBarRef } from '@angular/material/snack-bar';
 import { Subject, firstValueFrom, takeUntil } from 'rxjs';
 import { ApiService } from './api.service';
-import { AuthService } from './auth.service';
 import { I18nService } from './i18n.service';
 import { I18N } from '../i18n/keys';
 import { HANDLE_SERVER_ERROR_LOCALLY } from '../utils/http-error-context';
@@ -43,7 +42,6 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 @Injectable({ providedIn: 'root' })
 export class DownloadProgressService {
   private readonly api = inject(ApiService);
-  private readonly auth = inject(AuthService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly i18n = inject(I18nService);
 
@@ -52,7 +50,7 @@ export class DownloadProgressService {
     if (!items.length) return;
     if (facetUsesMacWebView() && items.length > 1) {
       if (!current()) return;
-      if (!triggerMacWebViewBatchDownload(items, { bearer: this.auth.token })) {
+      if (!triggerMacWebViewBatchDownload(items)) {
         this.snackBar.open(this.i18n.t(I18N.errors.action_failed), '', { duration: 4000 });
         window.alert(
           'Téléchargement groupé indisponible. Quittez Facet.app, reconstruisez-la (installer/mac/build-facet-app.sh) et relancez après ng build.',

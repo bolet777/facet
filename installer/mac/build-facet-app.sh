@@ -33,13 +33,23 @@ QEOF
 chmod +x "$HOME/Applications/Quit Facet.command"
 
 if command -v swiftc >/dev/null 2>&1; then
-  swiftc -O -o "$MACOS/Facet" \
-    "$SCRIPT_DIR/FacetMain.swift" \
-    "$SCRIPT_DIR/FacetApp.swift" \
-    "$SCRIPT_DIR/FacetWebViewController.swift" \
-    "$SCRIPT_DIR/FacetBatchDownload.swift" \
-    -framework AppKit -framework WebKit
+  SWIFT_SOURCES=(
+    "$SCRIPT_DIR/FacetMain.swift"
+    "$SCRIPT_DIR/FacetApp.swift"
+    "$SCRIPT_DIR/FacetWebViewController.swift"
+    "$SCRIPT_DIR/FacetBatchDiag.swift"
+    "$SCRIPT_DIR/FacetBatchDownload.swift"
+  )
+  SWIFT_FLAGS=(-O -g -o "$MACOS/Facet" "${SWIFT_SOURCES[@]}" -framework AppKit -framework WebKit)
+  if [[ "${FACET_DIAG_BATCH:-}" == "1" ]]; then
+    SWIFT_FLAGS=(-O -g -DFACET_BATCH_DIAG -o "$MACOS/Facet" "${SWIFT_SOURCES[@]}" -framework AppKit -framework WebKit)
+    echo "Build lot diagnostic (FACET_BATCH_DIAG=1, symboles -g)"
+  fi
+  swiftc "${SWIFT_FLAGS[@]}"
   echo "Facet.app executable: Swift (WKWebView + lanceur)"
+  if [[ -f "$MACOS/Facet" ]]; then
+  dsymutil "$MACOS/Facet" -o "$DEST/Contents/Facet.dSYM" 2>/dev/null || true
+  fi
 else
   cat >"$MACOS/Facet" <<'EOF'
 #!/bin/bash

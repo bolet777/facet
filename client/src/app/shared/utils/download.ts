@@ -16,16 +16,8 @@ export function facetUsesMacWebView(): boolean {
  */
 export type MacWebViewDownloadItem = { url: string; filename: string };
 
-export type MacWebViewBatchOptions = {
-  /** Same Bearer the Angular interceptor would send (URLSession n’a pas le header en mémoire). */
-  bearer?: string | null;
-};
-
-/** Lot (≥2) : un dossier via la coquille macOS ; le snack Angular est omis. */
-export function triggerMacWebViewBatchDownload(
-  items: MacWebViewDownloadItem[],
-  options?: MacWebViewBatchOptions,
-): boolean {
+/** Lot (≥2) : un dossier via la coquille macOS ; auth = cookies WKWebView (WKDownload) ; snack Angular omis. */
+export function triggerMacWebViewBatchDownload(items: MacWebViewDownloadItem[]): boolean {
   const bridge = (
     window as unknown as { webkit?: { messageHandlers?: Record<string, { postMessage: (body: unknown) => void }> } }
   ).webkit?.messageHandlers?.['facetBatchDownload'];
@@ -38,11 +30,8 @@ export function triggerMacWebViewBatchDownload(
     filename: item.filename,
   }));
   try {
-    const body: { items: typeof payload; bearer?: string } = { items: payload };
-    const bearer = options?.bearer?.trim();
-    if (bearer) body.bearer = bearer;
-    bridge.postMessage(body);
-    console.info('FACET_MAC batch: postMessage', { count: payload.length, hasBearer: !!bearer });
+    bridge.postMessage({ items: payload });
+    console.info('FACET_MAC batch: postMessage', { count: payload.length });
     return true;
   } catch (err) {
     console.warn('FACET_MAC batch: postMessage failed', err);

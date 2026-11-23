@@ -125,3 +125,16 @@ Détection coquille : suffixe user-agent `FacetMacWebView` (défini dans `WKWebV
 2. `cd client && npx ng build` (si le client a changé)
 3. `bash installer/mac/verify-launcher-webview.sh`
 4. Lancement Dock : attente → galerie → téléchargement test → Cmd+Q → `launch-facet.sh status` → inactif
+
+### Lot (≥2 photos) — corrélation crash / journal
+
+Build diagnostic (stderr + symboles `-g`, dSYM dans `Facet.app/Contents/Facet.dSYM`) :
+
+```bash
+FACET_DIAG_BATCH=1 bash installer/mac/build-facet-app.sh
+log stream --predicate 'subsystem == "ca.bolet777.facet.viewer" AND category == "BatchDownload"'
+```
+
+Jalons attendus : `jsMessage` → `parseOK` → `dirPrompt` → `dirChosen` → `batchModeOn` → `progressShow` → `itemBegin` → `iframeJS` → `waitDownload` → `downloadDest` → `downloadFinish` → `itemDone` → … → `summary`.
+
+La progression lot utilise l’**overlay sibling** (`overlayView` + `webView` visibles) ; pas de `NSVisualEffectView` recouvrant la hiérarchie du WKWebView.
