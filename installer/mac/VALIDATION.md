@@ -42,7 +42,8 @@ Date : après correctifs téléchargement WKWebView (nov. 2026).
 | Premier lancement Dock (webview) | Fenêtre : attente → galerie, photos visibles |
 | Pas d’onglet Safari au lancement | OK |
 | Fermeture fenêtre / Dock | Fenêtre masquée puis rouverte ; serveur conservé |
-| Cmd+Q | App + serveur arrêtés |
+| Cmd+Q / menu **Quitter Facet** | App + serveur arrêtés (`launch-facet.sh stop`) |
+| Bouton rouge fenêtre | Fenêtre masquée, serveur actif, Dock rouvre |
 | Connexion galerie | OK (session Facet.app distincte du navigateur) |
 | **Téléchargement d’une photo (fiche)** | Panneau Enregistrer ; fichier correct dans Téléchargements (ou chemin choisi) ; galerie intacte |
 
@@ -105,6 +106,16 @@ Il n’y a **pas** d’export ZIP navigateur dans le viewer actuel. Les sorties 
 Règle : dans Facet.app, un clic ne doit **ni** remplacer la galerie par l’écran d’erreur de démarrage **ni** se terminer sans retour visible (panneau, alerte export, ou toast Angular existant).
 
 Détection coquille : suffixe user-agent `FacetMacWebView` (défini dans `WKWebViewConfiguration.applicationNameForUserAgent`).
+
+---
+
+### Validation fermeture (après barre de menus)
+
+1. Lancer Facet.app → galerie visible.
+2. **Menus** : barre macOS → menu **Facet** → présence de **À propos de Facet** et **Quitter Facet** (⌘Q affiché).
+3. Cliquer dans un **champ de recherche** de la galerie, puis **⌘Q** → l’app quitte ; `launch-facet.sh status` → inactif.
+4. Relancer → fermer avec le **bouton rouge** → Dock : l’icône reste active ; clic Dock → fenêtre revient ; `status` → encore actif.
+5. **Quitter Facet** (menu) → `status` → inactif ; pas de `viewer.py` orphelin pour cette bibliothèque.
 
 ---
 

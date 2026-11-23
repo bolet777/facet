@@ -11,6 +11,7 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
     private var uiMode = "browser"
     private var facetBaseURL: URL?
     private var launchFailed = false
+    private var isQuitting = false
 
     private func launcherEnvironment(appBundle: Bool) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
@@ -139,9 +140,64 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         beginServerWait()
     }
 
+    private func setupMainMenu() {
+        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Facet"
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+
+        let appMenu = NSMenu(title: appName)
+        appMenuItem.submenu = appMenu
+
+        let about = NSMenuItem(
+            title: "À propos de \(appName)",
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: ""
+        )
+        about.target = NSApp
+        appMenu.addItem(about)
+        appMenu.addItem(.separator())
+
+        let quit = NSMenuItem(
+            title: "Quitter \(appName)",
+            action: #selector(quitFacet(_:)),
+            keyEquivalent: "q"
+        )
+        quit.keyEquivalentModifierMask = .command
+        quit.target = self
+        appMenu.addItem(quit)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func quitFacet(_ sender: Any?) {
+        NSApp.terminate(sender)
+    }
+
+    /// Arrêt du viewer conforme à `launch-facet.sh stop` (même politique que le lanceur bash).
+    private func shutdownManagedFacetServer() {
+        if let proc = child, proc.isRunning {
+            proc.interrupt()
+            let deadline = Date().addingTimeInterval(12)
+            while proc.isRunning && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.15)
+            }
+            if proc.isRunning {
+                proc.terminate()
+                let killDeadline = Date().addingTimeInterval(3)
+                while proc.isRunning && Date() < killDeadline {
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
+            }
+        }
+        _ = runLauncher(["stop"])
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.delegate = self
+        setupMainMenu()
 
         guard let res = Bundle.main.resourceURL else {
             NSLog("Facet: missing Resources")
@@ -172,6 +228,7 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         readinessPoll?.cancel()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.isQuitting { return }
             if self.uiMode == "webview" {
                 if self.runLauncherStatus() == 0 {
                     self.serverReady = true
@@ -191,19 +248,11 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !isQuitting else { return .terminateNow }
+        isQuitting = true
         readinessPoll?.cancel()
-        guard let proc = child, proc.isRunning else {
-            return .terminateNow
-        }
-        proc.interrupt()
-        DispatchQueue.global().async {
-            let deadline = Date().addingTimeInterval(12)
-            while proc.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.15)
-            }
-            if proc.isRunning {
-                proc.terminate()
-            }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.shutdownManagedFacetServer()
             DispatchQueue.main.async {
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
