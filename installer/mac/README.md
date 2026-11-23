@@ -95,7 +95,7 @@ bash installer/mac/verify-launcher-webview.sh
 
 | Usage Facet | Mécanisme | État webview |
 |-------------|-----------|----------------|
-| Exports / images sélection | `fetch` + blob + lien `download` (JS) | **OK** (natif WebKit) |
+| Exports / images sélection | Facet.app : iframe `/api/download` + `WKDownload` ; navigateur : blob | à valider dans Facet.app |
 | Manifeste Lightroom, CSV stats | idem | **OK** |
 | Import JSON Lightroom | `<input type="file">` | **OK** via `NSOpenPanel` |
 | Liens maps / docs / `_blank` | navigation externe | **OK** → navigateur système |

@@ -1347,8 +1347,9 @@ export class PhotoDetailComponent extends PhotoDetailBase implements OnInit {
 
   protected async download(path: string, type = 'original', profile?: string): Promise<void> {
     this.downloading.set(true);
+    const directUrl = this.api.downloadUrl(path, type, profile);
     try {
-      await downloadFile(this.api.getRaw(this.api.downloadUrl(path, type, profile)), basename(path));
+      await downloadFile(this.api.getRaw(directUrl), basename(path), { directUrl });
     } catch {
       // A 404 (the file moved on disk) or a 412 passes the interceptor's 5xx
       // toast silently — the click must not look like a no-op.
@@ -1360,11 +1361,9 @@ export class PhotoDetailComponent extends PhotoDetailBase implements OnInit {
 
   protected async downloadSocialCrop(path: string, preset: string): Promise<void> {
     this.downloading.set(true);
+    const directUrl = `/api/photo/social_crop?path=${encodeURIComponent(path)}&preset=${encodeURIComponent(preset)}`;
     try {
-      await downloadFile(
-        this.api.getRaw(`/api/photo/social_crop?path=${encodeURIComponent(path)}&preset=${encodeURIComponent(preset)}`),
-        basename(path),
-      );
+      await downloadFile(this.api.getRaw(directUrl), basename(path), { directUrl });
     } catch {
       this.snackBar.open(this.i18n.t(I18N.errors.action_failed), '', { duration: 3000 });
     } finally {

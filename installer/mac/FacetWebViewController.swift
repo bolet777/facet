@@ -13,8 +13,12 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     private var errorMessage: NSTextField!
     private var onRetry: (() -> Void)?
     private var retryTarget: BlockTarget?
+    private let downloadHandler = FacetDownloadHandler()
+    private var blobSaveMessageHandler: FacetBlobSaveMessageHandler?
     private enum Phase { case loading, error, gallery }
     private var phase: Phase = .loading
+    /// True après le premier chargement réussi de l’UI (SPA) : les erreurs blob/iframe ne doivent pas remplacer la galerie.
+    private var mainDocumentLoaded = false
 
     init() {
         let window = NSWindow(
@@ -56,6 +60,7 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     func loadGallery(url: URL) {
         onMain {
             self.baseURL = url
+            self.mainDocumentLoaded = false
             self.setPhase(.gallery)
             self.webView.load(URLRequest(url: url))
             self.presentWindow()
@@ -127,6 +132,11 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        // Detected côté Angular (`facetUsesMacWebView`) pour éviter blob: + `<a download>`.
+        config.applicationNameForUserAgent = "FacetMacWebView/1"
+        let blobHandler = FacetBlobSaveMessageHandler(saver: downloadHandler)
+        blobSaveMessageHandler = blobHandler
+        config.userContentController.add(blobHandler, name: "facetSaveBlob")
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -212,18 +222,61 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         return url.port == base.port
     }
 
+    /// Erreurs normales pendant un téléchargement JS (blob:) ou une navigation annulée — pas une panne serveur.
+    private func isBenignNavigationError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return true }
+        // WebKitErrorDomain code 102 = frame load interrupted (ex. blob: / téléchargement annulé).
+        if ns.domain == "WebKitErrorDomain" && ns.code == 102 { return true }
+        return false
+    }
+
+    private func shouldSurfaceNavigationFailure(_ error: Error) -> Bool {
+        if isBenignNavigationError(error) { return false }
+        // Galerie SPA déjà affichée : ne pas traiter iframe/blob/download comme échec de démarrage.
+        if mainDocumentLoaded { return false }
+        return true
+    }
+
+    private func responseShouldDownload(_ response: URLResponse) -> Bool {
+        if let http = response as? HTTPURLResponse,
+           let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
+           disposition.lowercased().contains("attachment") {
+            return true
+        }
+        guard let url = response.url else { return false }
+        if !isFacetOrigin(url) { return false }
+        let path = url.path
+        return path.hasPrefix("/api/download")
+            || path.contains("/media/download")
+            || path.hasPrefix("/api/photo/social_crop")
+    }
+
+    private func bindDownloadDelegate(_ item: WKDownload) {
+        item.delegate = downloadHandler
+    }
+
+    // MARK: - WKNavigationDelegate
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        onMain { self.setPhase(.gallery) }
+        onMain {
+            if let url = webView.url, self.isFacetOrigin(url) || url.scheme == "about" {
+                self.mainDocumentLoaded = true
+            }
+            self.setPhase(.gallery)
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         onMain {
+            guard self.shouldSurfaceNavigationFailure(error) else { return }
             self.showError("Chargement impossible : \(error.localizedDescription)")
         }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         onMain {
+            guard self.shouldSurfaceNavigationFailure(error) else { return }
             self.showError("Chargement interrompu : \(error.localizedDescription)")
         }
     }
@@ -237,25 +290,61 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
             decisionHandler(.cancel)
             return
         }
+        let scheme = url.scheme ?? ""
+        if scheme == "blob" {
+            decisionHandler(.cancel)
+            return
+        }
         if navigationAction.targetFrame == nil {
             if isFacetOrigin(url) {
                 webView.load(navigationAction.request)
-            } else if ["http", "https"].contains(url.scheme ?? "") {
+            } else if ["http", "https"].contains(scheme) {
                 NSWorkspace.shared.open(url)
             }
             decisionHandler(.cancel)
             return
         }
-        if isFacetOrigin(url) || url.scheme == "about" {
+        if isFacetOrigin(url) || scheme == "about" {
             decisionHandler(.allow)
             return
         }
-        if ["http", "https"].contains(url.scheme ?? "") {
+        if ["http", "https"].contains(scheme) {
             NSWorkspace.shared.open(url)
             decisionHandler(.cancel)
             return
         }
         decisionHandler(.allow)
+    }
+
+    @available(macOS 11.3, *)
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if responseShouldDownload(navigationResponse.response) {
+            decisionHandler(WKNavigationResponsePolicy.download)
+            return
+        }
+        decisionHandler(WKNavigationResponsePolicy.allow)
+    }
+
+    @available(macOS 11.3, *)
+    func webView(
+        _ webView: WKWebView,
+        navigationAction: WKNavigationAction,
+        didBecome download: WKDownload
+    ) {
+        bindDownloadDelegate(download)
+    }
+
+    @available(macOS 11.3, *)
+    func webView(
+        _ webView: WKWebView,
+        navigationResponse: WKNavigationResponse,
+        didBecome download: WKDownload
+    ) {
+        bindDownloadDelegate(download)
     }
 
     func webView(
@@ -277,8 +366,8 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         _ webView: WKWebView,
         runOpenPanelWith parameters: WKOpenPanelParameters,
         initiatedByFrame frame: WKFrameInfo,
-        completionHandler: @escaping ([URL]?) -> Void)
-    {
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
         onMain {
             let panel = NSOpenPanel()
             panel.allowsMultipleSelection = parameters.allowsMultipleSelection
@@ -287,6 +376,100 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
             panel.begin { response in
                 completionHandler(response == .OK ? panel.urls : nil)
             }
+        }
+    }
+
+}
+
+@available(macOS 11.3, *)
+private final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
+    func download(
+        _ wkDownload: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        DispatchQueue.main.async {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = suggestedFilename
+            panel.canCreateDirectories = true
+            panel.title = "Enregistrer le téléchargement"
+            panel.prompt = "Enregistrer"
+            if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                panel.directoryURL = downloads
+            }
+            panel.begin { result in
+                completionHandler(result == .OK ? panel.url : nil)
+            }
+        }
+    }
+
+    func download(_ wkDownload: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        DispatchQueue.main.async {
+            let ns = error as NSError
+            if ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError { return }
+            if error.localizedDescription.lowercased().contains("cancel") { return }
+            Self.showSaveFailure(error.localizedDescription)
+        }
+    }
+
+    /// Enregistrement demandé par le pont JS (`facetSaveBlob`) pour CSV / manifestes construits côté client.
+    func savePickedUserData(_ data: Data, suggestedFilename: String) {
+        DispatchQueue.main.async {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = suggestedFilename
+            panel.canCreateDirectories = true
+            panel.title = "Enregistrer l’export"
+            panel.prompt = "Enregistrer"
+            if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                panel.directoryURL = downloads
+            }
+            panel.begin { result in
+                guard result == .OK, let url = panel.url else { return }
+                do {
+                    try data.write(to: url)
+                } catch {
+                    Self.showSaveFailure(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private static func showSaveFailure(_ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = "Téléchargement impossible"
+        alert.informativeText = detail
+        alert.runModal()
+    }
+}
+
+private final class FacetBlobSaveMessageHandler: NSObject, WKScriptMessageHandler {
+    private let saver: FacetDownloadHandler
+
+    init(saver: FacetDownloadHandler) {
+        self.saver = saver
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "facetSaveBlob",
+              let body = message.body as? [String: Any],
+              let base64 = body["base64"] as? String,
+              let filename = body["filename"] as? String,
+              let data = Data(base64Encoded: base64) else {
+            FacetDownloadHandler.showSaveFailureFromBridge("Données d’export invalides.")
+            return
+        }
+        saver.savePickedUserData(data, suggestedFilename: filename)
+    }
+}
+
+private extension FacetDownloadHandler {
+    static func showSaveFailureFromBridge(_ detail: String) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "Export impossible"
+            alert.informativeText = detail
+            alert.runModal()
         }
     }
 }

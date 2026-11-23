@@ -1,5 +1,5 @@
 import { of, throwError } from 'rxjs';
-import { downloadFile } from './download';
+import { downloadFile, facetUsesMacWebView } from './download';
 
 describe('downloadFile', () => {
   let revokeObjectURLSpy: ReturnType<typeof vi.spyOn>;
@@ -67,5 +67,22 @@ describe('downloadFile', () => {
     await expect(downloadFile(throwError(() => new Error('gone')), 'x.jpg')).rejects.toThrow('gone');
 
     expect(clickSpy).not.toHaveBeenCalled();
+  });
+
+  it('uses a hidden iframe in FacetMacWebView instead of fetching a blob', async () => {
+    const ua = navigator.userAgent;
+    Object.defineProperty(navigator, 'userAgent', { value: `${ua} FacetMacWebView/1`, configurable: true });
+    try {
+      expect(facetUsesMacWebView()).toBe(true);
+      await downloadFile(blob(), 'skip.jpg', { directUrl: '/api/download?path=%2Fx.jpg&type=original' });
+      expect(clickSpy).not.toHaveBeenCalled();
+      const iframe = appendChildSpy.mock.calls.map(c => c[0]).find(n => n instanceof HTMLIFrameElement) as
+        | HTMLIFrameElement
+        | undefined;
+      expect(iframe).toBeTruthy();
+      expect(iframe!.src).toContain('/api/download');
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
+    }
   });
 });

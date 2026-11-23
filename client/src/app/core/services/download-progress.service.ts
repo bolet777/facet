@@ -6,7 +6,7 @@ import { ApiService } from './api.service';
 import { I18nService } from './i18n.service';
 import { I18N } from '../i18n/keys';
 import { HANDLE_SERVER_ERROR_LOCALLY } from '../utils/http-error-context';
-import { downloadBlob } from '../../shared/utils/download';
+import { downloadBlob, facetUsesMacWebView, triggerMacWebViewDownload } from '../../shared/utils/download';
 import { DownloadProgressSnackComponent } from '../../shared/components/download-progress-snack/download-progress-snack.component';
 
 export interface DownloadItem {
@@ -74,9 +74,13 @@ export class DownloadProgressService {
       for (const item of items) {
         if (stopped || !current()) break;
         try {
-          const blob = await firstValueFrom(this.api.getRaw(item.url, context).pipe(takeUntil(cancelled)), { defaultValue: null });
-          if (blob === null || !current()) break;
-          downloadBlob(blob, item.filename);
+          if (facetUsesMacWebView()) {
+            triggerMacWebViewDownload(item.url);
+          } else {
+            const blob = await firstValueFrom(this.api.getRaw(item.url, context).pipe(takeUntil(cancelled)), { defaultValue: null });
+            if (blob === null || !current()) break;
+            downloadBlob(blob, item.filename);
+          }
           streak = 0;
         } catch (ex) {
           failed.update(n => n + 1);

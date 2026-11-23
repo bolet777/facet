@@ -4,9 +4,9 @@
 
 | Élément | Valeur |
 |---------|--------|
-| **Commit** | `604aa785` (`installer/mac`) |
+| **Commit** | `604aa785` (+ correctifs webview téléchargements sur `installer/mac`) |
 | **Périmètre** | Lancement Dock, `FACET_UI=webview`, attente serveur, galerie WKWebView, fermeture fenêtre, Cmd+Q, réouverture Dock, attach serveur déjà actif |
-| **Corrections clés** | UI sur thread principal ; Auto Layout overlays ; `_facet_attach_and_wait` en réutilisation webview |
+| **Corrections clés** | UI sur thread principal ; Auto Layout overlays ; `_facet_attach_and_wait` ; `WKDownload` + pont blob |
 
 Les évolutions ultérieures partent de ce point. En cas de régression, comparer avec `git show 604aa785 -- installer/mac/`.
 
@@ -35,7 +35,7 @@ bash installer/mac/verify-launcher-library.sh 1000   # optionnel, bibliothèque 
 
 ## Vérifications manuelles — validées (install. Cyril)
 
-Date : après `604aa785`.
+Date : après correctifs téléchargement WKWebView (nov. 2026).
 
 | Scénario | Résultat |
 |----------|----------|
@@ -44,33 +44,73 @@ Date : après `604aa785`.
 | Fermeture fenêtre / Dock | Fenêtre masquée puis rouverte ; serveur conservé |
 | Cmd+Q | App + serveur arrêtés |
 | Connexion galerie | OK (session Facet.app distincte du navigateur) |
+| **Téléchargement d’une photo (fiche)** | Panneau Enregistrer ; fichier correct dans Téléchargements (ou chemin choisi) ; galerie intacte |
 
 *Non couvert par les scripts CI ci-dessus : crash Auto Layout, fenêtre vide après orphelin — corrigés et confirmés manuellement.*
 
 ---
 
-## Webview — validation restante (avant nouvelles fonctions)
+## Webview — checklist
 
 À faire **manuellement** dans Facet.app. Ne pas lancer scan ni import massif sans décision explicite.
 
-| # | Action | Critère de succès | Implémentation attendue |
-|---|--------|-------------------|-------------------------|
-| 1 | **Export / téléchargement d’une photo** | Fichier enregistré dans Téléchargements (ou dossier choisi) | JS : `getRaw` + `downloadBlob` — pas de `WKDownload` natif |
-| 2 | **Export lot / sidecar** (si utilisé) | Progression snack puis fichier(s) | Idem blob ; surveiller gros fichiers |
-| 3 | **Import JSON Lightroom** | Dialogue fichier → import sans erreur | Seul `<input type="file">` côté client ; `NSOpenPanel` côté app |
-| 4 | **Lien externe** | S’ouvre dans Safari/Chrome, pas dans la webview | Photon/OSM, release notes, etc. |
-| 5 | **`open_in_new` photo** (route interne `_blank`) | Reste dans la webview (même origine) | Délégué navigation |
-| 6 | **Session** | Reconnexion conservée après fermeture fenêtre + rouvrir app | Cookies WebKit app |
+| # | Action | Critère de succès | Statut |
+|---|--------|-------------------|--------|
+| 1 | **Téléchargement d’une photo (fiche)** | Panneau Enregistrer → fichier non vide ; galerie inchangée | **Validé** |
+| 1b | **Annuler le panneau Enregistrer** | Galerie utilisable ; pas d’écran « Facet n’a pas pu démarrer » | À faire |
+| 2 | **Téléchargement sélection galerie** (2–3 JPEG) | Snack progression puis panneau(x) ; fichiers OK | À faire |
+| 3 | **Export CSV stats** (menu exporter) | Panneau Enregistrer ; `.csv` non vide | À faire |
+| 4 | **Lien externe** | Safari/navigateur par défaut ; webview inchangée | À faire |
+| 5 | **`open_in_new` photo** (route interne) | Reste dans la webview | À faire |
+| 6 | **Session** | JWT/cookies après fermeture fenêtre + rouvrir app | À faire |
+| 7 | **Import JSON Lightroom** | `NSOpenPanel` → import | À faire |
 
-Notes :
+### Procédures courtes (1b et 4)
 
-- **Scan par dossier** : chemins côté serveur / API ; pas de file picker web dédié dans l’UI actuelle.
-- **MCP bridge WebSocket** : non inclus dans la checklist minimale ; à tester si vous activez MCP in-page.
+**Annuler un téléchargement**
+
+1. Fiche photo → **Télécharger**.
+2. Dans le panneau macOS **Enregistrer le téléchargement**, cliquer **Annuler**.
+3. Attendu : retour immédiat à la fiche ; aucun overlay d’erreur de démarrage.
+
+**Lien externe (sans modifier la bibliothèque)**
+
+1. Photo **avec lieu** → mode **édition** → icône **Modifier la position**.
+2. Cliquer le lien **Photon** (ou bouton **Google Maps** / OSM avec `open_in_new`).
+3. Attendu : navigateur système au premier plan ; fermer le dialogue **sans Enregistrer**.
+
+**Petit export sans écriture bibliothèque (recommandé)**
+
+1. Galerie : sélectionner **2 photos JPEG** (cases en haut à gauche).
+2. Actions → **Télécharger** → confirmer.
+3. Attendu : snack de progression puis panneau(x) Enregistrer ; galerie intacte.
+4. *Alternative lecture seule :* **Statistiques** → onglet avec **Exporter en CSV** → panneau Enregistrer (fichier généré côté client, pas d’écriture sur les photos).
+
+---
+
+## Exports Facet.app vs navigateur
+
+Il n’y a **pas** d’export ZIP navigateur dans le viewer actuel. Les sorties « fichier » pertinentes :
+
+| Sortie | Mécanisme UI | Navigateur | Facet.app (webview) |
+|--------|----------------|------------|---------------------|
+| Photo / RAW (`/api/download`) | Fiche ou sélection | `fetch` + blob | **WKDownload** (iframe + `Content-Disposition`) |
+| Recadrage social (`/api/photo/social_crop`) | Fiche | blob | **WKDownload** (idem) |
+| Sélection multi | `DownloadProgressService` | blob par fichier | **WKDownload** par URL |
+| CSV statistiques | `downloadCsv` → `downloadBlob` | blob | **Pont `facetSaveBlob`** → panneau Enregistrer |
+| Manifeste Lightroom | Dialog export → POST JSON puis `downloadBlob` | blob | **Pont `facetSaveBlob`** |
+| Export sidecars / portfolio | Dialog → écriture **sur disque** (chemins serveur) | identique | identique (hors périmètre « téléchargement ») |
+| Album partagé (lien public) | `/api/shared/.../download` | blob ou URL | **WKDownload** si déclenché comme URL |
+
+Règle : dans Facet.app, un clic ne doit **ni** remplacer la galerie par l’écran d’erreur de démarrage **ni** se terminer sans retour visible (panneau, alerte export, ou toast Angular existant).
+
+Détection coquille : suffixe user-agent `FacetMacWebView` (défini dans `WKWebViewConfiguration.applicationNameForUserAgent`).
 
 ---
 
 ## Régressions rapides après changement code
 
 1. `bash installer/mac/build-facet-app.sh`
-2. `bash installer/mac/verify-launcher-webview.sh`
-3. Lancement Dock : attente → galerie → Cmd+Q → `launch-facet.sh status` → inactif
+2. `cd client && npx ng build` (si le client a changé)
+3. `bash installer/mac/verify-launcher-webview.sh`
+4. Lancement Dock : attente → galerie → téléchargement test → Cmd+Q → `launch-facet.sh status` → inactif
