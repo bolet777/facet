@@ -12,6 +12,7 @@ MODE="${1:-run}"
 FACET_URL="http://${FACET_HOST}:${FACET_PORT}"
 LOG_OUT="$FACET_LOG_DIR/viewer.out.log"
 LOG_ERR="$FACET_LOG_DIR/viewer.err.log"
+FACET_READY_MAX_SEC="${FACET_READY_MAX_SEC:-90}"
 
 _facet_notify() {
   local title="$1" message="$2"
@@ -33,7 +34,7 @@ _facet_volume_ok() {
 
 _facet_wait_ready() {
   local i
-  for ((i = 1; i <= 90; i++)); do
+  for ((i = 1; i <= FACET_READY_MAX_SEC; i++)); do
     if _facet_health_ok; then
       return 0
     fi
@@ -66,7 +67,6 @@ _facet_prereq() {
   mkdir -p "$FACET_LOG_DIR"
 }
 
-# Server already up: open UI. From Facet.app, offer Quitter.
 _facet_reuse_ui() {
   if [[ "${FACET_APP_BUNDLE:-}" == 1 ]] && command -v osascript >/dev/null 2>&1; then
     local choice
@@ -75,7 +75,7 @@ _facet_reuse_ui() {
       if _facet_stop_managed; then
         _facet_notify "Facet" "Serveur arrêté."
       else
-        _facet_notify "Facet" "Impossible d'arrêter le serveur (identité non reconnue)."
+        _facet_notify "Facet" "Impossible d'arrêter le serveur."
         exit 1
       fi
       exit 0
@@ -86,7 +86,26 @@ _facet_reuse_ui() {
   exit 0
 }
 
+_facet_prepare_start() {
+  if ! _facet_acquire_start_lock; then
+    _facet_notify "Facet" "Un autre lancement est en cours. Réessayez dans un instant."
+    exit 1
+  fi
+  _facet_reconcile_launch_state
+  if _facet_serving; then
+    if [[ ! -f "$(_facet_launch_file)" ]]; then
+      _facet_adopt_listener || true
+    fi
+    _facet_reuse_ui
+  fi
+  if _facet_port_blocked_by_other; then
+    _facet_notify "Facet" "Port $FACET_PORT déjà utilisé (pas par Facet)."
+    exit 1
+  fi
+}
+
 _facet_start_background() {
+  _facet_prepare_start
   cd "$FACET_CODE"
   export DB_PATH FACET_CONFIG
   _facet_log "start background port=$FACET_PORT"
@@ -95,7 +114,7 @@ _facet_start_background() {
   local pid=$!
   _facet_write_launch_state "$pid"
   if ! _facet_wait_ready; then
-    _facet_notify "Facet" "Pas de réponse après 90 s. Voir $LOG_ERR et $(_facet_launch_log)"
+    _facet_notify "Facet" "Pas de réponse après ${FACET_READY_MAX_SEC} s. Voir $LOG_ERR"
     _facet_stop_pid "$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
     _facet_clear_launch_state
     exit 1
@@ -105,9 +124,10 @@ _facet_start_background() {
 }
 
 _facet_start_foreground_app() {
+  _facet_prepare_start
   cd "$FACET_CODE"
   export DB_PATH FACET_CONFIG
-  local vpid waiter
+  local vpid=0 waiter=0
 
   _facet_log "start app foreground port=$FACET_PORT"
 
@@ -121,10 +141,14 @@ _facet_start_foreground_app() {
   waiter=$!
 
   _facet_on_app_signal() {
+    _facet_log "app signal: stopping managed viewer"
     kill "$waiter" 2>/dev/null || true
-    if [[ -n "${vpid:-}" ]] && _facet_pid_alive "$vpid"; then
-      _facet_stop_managed || kill -TERM "$vpid" 2>/dev/null || true
+    if [[ "$vpid" -gt 0 ]] && _facet_pid_alive "$vpid"; then
+      _facet_stop_managed || _facet_stop_pid "$vpid" || kill -TERM "$vpid" 2>/dev/null || true
+    else
+      _facet_stop_managed || true
     fi
+    _facet_clear_launch_state
     exit 0
   }
   trap _facet_on_app_signal INT TERM
@@ -142,8 +166,16 @@ _facet_start_foreground_app() {
 }
 
 _facet_cmd_status() {
-  if _facet_managed_running; then
+  _facet_reconcile_launch_state
+  if _facet_state_registered; then
     echo "Facet: actif (pid=$(_facet_read_launch_field pid), $FACET_URL)"
+    echo "Logs: $FACET_LOG_DIR"
+    exit 0
+  fi
+  if _facet_serving; then
+    local pid
+    pid="$(_facet_resolve_managed_pid)"
+    echo "Facet: actif (pid=${pid:-?}, session non enregistrée, $FACET_URL)"
     echo "Logs: $FACET_LOG_DIR"
     exit 0
   fi
@@ -156,7 +188,7 @@ _facet_cmd_status() {
 }
 
 _facet_cmd_stop() {
-  if _facet_managed_running; then
+  if _facet_serving; then
     if _facet_stop_managed; then
       echo "Facet arrêté."
       [[ -z "${FACET_LAUNCHER_QUIET:-}" ]] && _facet_notify "Facet" "Serveur arrêté."
@@ -174,27 +206,23 @@ _facet_cmd_stop() {
 }
 
 _facet_prereq
-_facet_reconcile_launch_state
+if [[ "$MODE" != "status" ]]; then
+  _facet_reconcile_launch_state
+fi
 
 case "$MODE" in
   run)
-    if _facet_managed_running; then _facet_reuse_ui; fi
-    if _facet_port_blocked_by_other; then
-      _facet_notify "Facet" "Port $FACET_PORT déjà utilisé (pas par Facet)."
-      exit 1
-    fi
     _facet_start_background
     ;;
   app)
-    if _facet_managed_running; then _facet_reuse_ui; fi
-    if _facet_port_blocked_by_other; then
-      _facet_notify "Facet" "Port $FACET_PORT déjà utilisé (pas par Facet)."
-      exit 1
-    fi
     _facet_start_foreground_app
     ;;
   open)
-    if _facet_managed_running; then _facet_reuse_ui; fi
+    if _facet_serving; then
+      _facet_open_browser
+      _facet_log "open: UI only (no adoption)"
+      exit 0
+    fi
     _facet_notify "Facet" "Aucune instance Facet sur $FACET_URL"
     exit 1
     ;;
@@ -208,15 +236,11 @@ case "$MODE" in
     cat <<EOF
 Usage: launch-facet.sh [run|app|open|stop|status]
 
-  run   — démarre en arrière-plan (Facet.command), ouvre le navigateur
-  app   — premier plan pour Facet.app (Cmd+Q arrête le serveur géré)
-  open  — ouvre l'UI si une instance gérée tourne déjà
-  stop  — arrête uniquement un viewer dont l'identité correspond (DB, config, port)
-  status — état du serveur géré
+  run / app — sérialisés par facet-start.lock.d (mkdir)
+  status / open — lecture seule (pas d'adoption automatique)
+  stop — arrêt d'un viewer conforme (fichier ou détecté, sans adoption)
 
-Politique: une instance déjà active n'est pas redémarrée ; on ouvre l'UI.
-  stop ne touche pas un autre service sur le même port.
-Logs: \$FACET_INSTALL_ROOT/logs/ (viewer.*.log, launcher.log)
+FACET_READY_MAX_SEC, FACET_START_LOCK_WAIT dans install.env
 EOF
     exit 0
     ;;

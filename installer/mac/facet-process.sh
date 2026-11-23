@@ -5,6 +5,10 @@ _facet_launch_file() {
   echo "${FACET_INSTALL_ROOT}/data/facet-viewer.launch"
 }
 
+_facet_start_lock_dir() {
+  echo "${FACET_INSTALL_ROOT}/data/facet-start.lock.d"
+}
+
 _facet_launch_log() {
   echo "${FACET_LOG_DIR}/launcher.log"
 }
@@ -53,7 +57,6 @@ _facet_pid_alive() {
   [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
 }
 
-# Command line of pid must look like our viewer on this port/host.
 _facet_cmdline_matches() {
   local pid="$1"
   local args
@@ -67,7 +70,6 @@ _facet_cmdline_matches() {
   return 0
 }
 
-# Environment must carry our DB and config (set by the launcher).
 _facet_environ_matches() {
   local pid="$1"
   local envline
@@ -77,7 +79,6 @@ _facet_environ_matches() {
   return 0
 }
 
-# True when pid is the viewer this install manages (record + live checks).
 _facet_verify_managed_pid() {
   local pid="$1"
   local recorded
@@ -91,7 +92,6 @@ _facet_verify_managed_pid() {
   return 0
 }
 
-# Find a listener on FACET_PORT that matches identity (even without a launch file).
 _facet_find_managed_listener_pid() {
   local pid
   for pid in $(lsof -nP -iTCP:"$FACET_PORT" -sTCP:LISTEN -t 2>/dev/null); do
@@ -112,7 +112,6 @@ _facet_port_listening() {
   lsof -nP -iTCP:"$FACET_PORT" -sTCP:LISTEN >/dev/null 2>&1
 }
 
-# Stale launch file when pid dead or identity mismatch.
 _facet_reconcile_launch_state() {
   local pid
   pid="$(_facet_read_launch_field pid)"
@@ -126,8 +125,8 @@ _facet_reconcile_launch_state() {
   _facet_clear_launch_state
 }
 
-# Managed server ready: health + verified process.
-_facet_managed_running() {
+# Read-only: conforming viewer reachable (launch file OR listener), no side effects.
+_facet_serving() {
   _facet_reconcile_launch_state
   local pid
   pid="$(_facet_read_launch_field pid)"
@@ -135,25 +134,89 @@ _facet_managed_running() {
     return 0
   fi
   pid="$( (_facet_find_managed_listener_pid) 2>/dev/null || true)"
-  if [[ -n "$pid" ]] && _facet_health_ok; then
-    _facet_write_launch_state "$pid"
-    _facet_log "adopted running pid=$pid"
-    return 0
-  fi
-  return 1
+  [[ -n "$pid" ]] && _facet_health_ok
 }
 
-# Something else owns the port (not our viewer identity).
+# Registered session only (launch file), read-only aside from reconcile stale file.
+_facet_state_registered() {
+  _facet_reconcile_launch_state
+  local pid
+  pid="$(_facet_read_launch_field pid)"
+  [[ -n "$pid" ]] && _facet_verify_managed_pid "$pid" && _facet_health_ok
+}
+
+_facet_adopt_listener() {
+  local pid
+  pid="$( (_facet_find_managed_listener_pid) 2>/dev/null || true)"
+  if [[ -z "$pid" ]]; then
+    return 1
+  fi
+  _facet_write_launch_state "$pid"
+  _facet_log "adopted listener pid=$pid"
+  return 0
+}
+
+_facet_resolve_managed_pid() {
+  local pid
+  pid="$(_facet_read_launch_field pid)"
+  if [[ -n "$pid" ]] && _facet_verify_managed_pid "$pid"; then
+    printf '%s' "$pid"
+    return 0
+  fi
+  pid="$( (_facet_find_managed_listener_pid) 2>/dev/null || true)"
+  [[ -n "$pid" ]] && printf '%s' "$pid"
+}
+
 _facet_port_blocked_by_other() {
   _facet_port_listening || return 1
-  _facet_managed_running && return 1
+  _facet_serving && return 1
   return 0
+}
+
+FACET_START_LOCK_HELD=""
+
+_facet_release_start_lock() {
+  local lockdir
+  lockdir="${FACET_START_LOCK_HELD:-}"
+  [[ -n "$lockdir" && -d "$lockdir" ]] || return 0
+  rm -rf "$lockdir" 2>/dev/null || true
+  FACET_START_LOCK_HELD=""
+  _facet_log "start lock released"
+}
+
+_facet_acquire_start_lock() {
+  local lockdir wait="${FACET_START_LOCK_WAIT:-120}" i stale
+  lockdir="$(_facet_start_lock_dir)"
+  for ((i = 0; i < wait; i++)); do
+    if mkdir "$lockdir" 2>/dev/null; then
+      FACET_START_LOCK_HELD="$lockdir"
+      printf '%s\n' "$$" >"$lockdir/owner.pid"
+      trap _facet_release_start_lock EXIT
+      _facet_log "start lock acquired (pid=$$)"
+      return 0
+    fi
+    if [[ -f "$lockdir/owner.pid" ]]; then
+      stale="$(tr -d '[:space:]' <"$lockdir/owner.pid")"
+      if [[ -n "$stale" ]] && ! kill -0 "$stale" 2>/dev/null; then
+        _facet_log "start lock: stale owner pid=$stale"
+        rm -rf "$lockdir" 2>/dev/null || true
+        continue
+      fi
+    elif [[ -d "$lockdir" ]]; then
+      _facet_log "start lock: orphan directory (no owner.pid)"
+      rm -rf "$lockdir" 2>/dev/null || true
+      continue
+    fi
+    sleep 1
+  done
+  _facet_log "start lock timeout after ${wait}s"
+  return 1
 }
 
 _facet_stop_pid() {
   local pid="$1"
   local i
-  if ! _facet_verify_managed_pid "$pid"; then
+  if ! _facet_cmdline_matches "$pid" || ! _facet_environ_matches "$pid"; then
     return 1
   fi
   _facet_log "stop TERM pid=$pid"
@@ -173,22 +236,16 @@ _facet_stop_pid() {
 _facet_stop_managed() {
   _facet_reconcile_launch_state
   local pid
-  pid="$(_facet_read_launch_field pid)"
-  if [[ -z "$pid" ]]; then
-    pid="$( (_facet_find_managed_listener_pid) 2>/dev/null || true)"
-  fi
+  pid="$(_facet_resolve_managed_pid)"
   if [[ -z "$pid" ]]; then
     _facet_log "stop: no managed process"
     _facet_clear_launch_state
     return 0
   fi
-  if ! _facet_verify_managed_pid "$pid"; then
-    _facet_log "stop: pid $pid failed identity check"
-    return 1
-  fi
   if _facet_stop_pid "$pid"; then
     _facet_clear_launch_state
     return 0
   fi
+  _facet_log "stop: pid $pid failed identity or shutdown"
   return 1
 }

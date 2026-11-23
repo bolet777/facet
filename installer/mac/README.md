@@ -23,13 +23,16 @@ Calqué sur [`installer/` Windows](../Facet-Env.ps1). Mises à jour code : [UPDA
 | Port pris par **autre** service | Refus de démarrer ; **stop** ne tue pas l’étranger |
 | Fichier `facet-viewer.launch` obsolète | Ignoré / effacé après contrôle `pid` + ligne de commande + `DB_PATH` / `FACET_CONFIG` dans l’environnement |
 
-**Prise en charge** : si Facet a été lancé à la main avec les **mêmes** `DB_PATH` et `FACET_CONFIG`, le lanceur peut **adopter** le PID pour `status` / `stop`. Sinon : réutilisation de l’UI seulement si `/health` répond et l’identité matche.
+**Adoption** : si Facet tourne déjà avec la **même identité** (`DB_PATH`, `FACET_CONFIG`, port, `viewer.py`), un lancement **`run` / `app`** peut **enregistrer** le PID existant avant réutilisation ou arrêt. En revanche, **`status`** et **`open`** restent **sans effet de bord** (ils ne créent jamais `facet-viewer.launch`). **`stop`** / **Quitter Facet** arrêtent un processus conforme **sans** adoption préalable.
+
+**Concurrence** : `run` / `app` prennent un verrou `data/facet-start.lock.d` (création de répertoire atomique ; propriétaire mort = récupération après crash). Deux lancements rapprochés n’amènent qu’**un** serveur.
 
 ## Arrêt
 
 | Moyen | Effet |
 |-------|--------|
-| **Cmd+Q** sur Facet.app (session qui a démarré le serveur) | SIGTERM → arrêt géré du `viewer.py` enfant |
+| **Cmd+Q** sur Facet.app | Le binaire Swift du bundle envoie SIGINT/SIGTERM au lanceur bash → arrêt du `viewer.py` |
+| Clic Dock (app déjà ouverte) | `open` (navigateur) sans second serveur — `LSMultipleInstancesProhibited` |
 | `launch-facet.sh stop` ou `stop-facet.sh` | Idem, même si démarré via `.command` |
 | **Quit Facet.command** (~/Applications) | Appelle `stop` |
 | Relance Facet.app → **Quitter Facet** | Arrêt puis fin de l’app |
@@ -54,7 +57,8 @@ launch-facet.sh run | app | open | stop | status
 ## Tests
 
 ```bash
-bash installer/mac/verify-launcher.sh
+bash installer/mac/verify-launcher-isolated.sh   # sandbox /tmp, sans volume Photos
+bash installer/mac/verify-launcher.sh            # votre install.env (démarre le viewer)
 ```
 
 ## Fichiers

@@ -26,13 +26,19 @@ exec "$SCRIPT_DIR/stop-facet.sh"
 QEOF
 chmod +x "$HOME/Applications/Quit Facet.command"
 
-cat >"$MACOS/Facet" <<'EOF'
+if command -v swiftc >/dev/null 2>&1; then
+  swiftc -O -o "$MACOS/Facet" "$SCRIPT_DIR/FacetApp.swift" -framework AppKit
+  echo "Facet.app executable: Swift (Cmd+Q + réouverture Dock)"
+else
+  cat >"$MACOS/Facet" <<'EOF'
 #!/bin/bash
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export FACET_APP_BUNDLE=1
 exec "$ROOT/Resources/launch-facet.sh" app
 EOF
-chmod +x "$MACOS/Facet"
+  chmod +x "$MACOS/Facet"
+  echo "Attention: swiftc absent — repli bash (Cmd+Q non garanti)." >&2
+fi
 
 cat >"$DEST/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -61,6 +67,8 @@ cat >"$DEST/Contents/Info.plist" <<'EOF'
   <true/>
   <key>LSUIElement</key>
   <false/>
+  <key>LSMultipleInstancesProhibited</key>
+  <true/>
 </dict>
 </plist>
 EOF

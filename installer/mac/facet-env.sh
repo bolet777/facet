@@ -14,10 +14,11 @@ _facet_source_if_exists() {
   return 0
 }
 
-if _facet_source_if_exists "${HOME}/.config/facet/install.env"; then
+if [[ -n "${FACET_INSTALL_ROOT:-}" ]]; then
+  FACET_INSTALL_ROOT="${FACET_INSTALL_ROOT%/}"
+  _facet_source_if_exists "$FACET_INSTALL_ROOT/install.env" || true
+elif _facet_source_if_exists "${HOME}/.config/facet/install.env"; then
   :
-elif [[ -n "${FACET_INSTALL_ROOT:-}" ]]; then
-  _facet_source_if_exists "${FACET_INSTALL_ROOT%/}/install.env" || true
 fi
 
 if [[ -z "${FACET_INSTALL_ROOT:-}" ]]; then

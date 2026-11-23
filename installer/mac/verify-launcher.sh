@@ -39,7 +39,7 @@ _assert "status inactive after stop" bash -c "! $SCRIPT_DIR/launch-facet.sh stat
 
 _launch run &
 sleep 20
-_assert "managed running after start" bash -c "$SCRIPT_DIR/launch-facet.sh status"
+_assert "active after start" bash -c "$SCRIPT_DIR/launch-facet.sh status"
 
 _launch open
 _assert "double open succeeds" true
