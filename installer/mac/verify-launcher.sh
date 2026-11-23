@@ -7,7 +7,7 @@ export FACET_LAUNCHER_QUIET=1
 export FACET_LAUNCHER_NO_OPEN=1
 # shellcheck source=facet-env.sh
 . "$SCRIPT_DIR/facet-env.sh"
-EXPECTED_DB="$DB_PATH"
+EXPECTED_DB="$DB_PATH" # chemin attendu pour cette install (générique, pas un seuil de taille)
 
 PASS=0
 FAIL=0
@@ -52,9 +52,7 @@ VPID="$("$SCRIPT_DIR/launch-facet.sh" status 2>/dev/null | grep -o 'pid=[0-9]*' 
 if [[ -n "$VPID" ]]; then
   _assert "pid identity" bash -c "kill -0 $VPID"
   live_db="$(ps eww -p "$VPID" 2>/dev/null | tr ' ' '\n' | sed -n 's/^DB_PATH=//p' | head -1)"
-  _assert "viewer DB_PATH is library" test "$live_db" = "$EXPECTED_DB"
-  lib_count="$(sqlite3 "$EXPECTED_DB" "SELECT COUNT(*) FROM photos;" 2>/dev/null || echo 0)"
-  _assert "library photo count representative" test "$lib_count" -ge 1000
+  _assert "viewer DB_PATH matches install" test "$live_db" = "$EXPECTED_DB"
 fi
 
 DB_PATH=/tmp/x.db "$SCRIPT_DIR/launch-facet.sh" open >/dev/null 2>&1

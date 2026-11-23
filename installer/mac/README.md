@@ -60,8 +60,11 @@ launch-facet.sh run | app | open | stop | status
 
 ```bash
 bash installer/mac/verify-launcher-isolated.sh   # sandbox /tmp, sans volume Photos
-bash installer/mac/verify-launcher.sh            # votre install.env (démarre le viewer)
+bash installer/mac/verify-launcher.sh            # install.env courant, tests génériques (sans ouvrir le navigateur)
+bash installer/mac/verify-launcher-library.sh 1000   # optionnel : contrôle *votre* bibliothèque (seuil personnalisable)
 ```
+
+Réouverture Dock : `Facet.app` n’appelle `open` qu’après un `launch-facet.sh status` réussi (serveur prêt), pas après un délai fixe.
 
 ## Fichiers
 
