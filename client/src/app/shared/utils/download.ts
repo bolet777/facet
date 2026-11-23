@@ -12,6 +12,24 @@ export function facetUsesMacWebView(): boolean {
  * WKWebView can promote the response to `WKDownload` (blob + synthetic `<a download>` is
  * unreliable and can fire frame-load-interrupted errors on the main web view).
  */
+export type MacWebViewDownloadItem = { url: string; filename: string };
+
+/** Lot (≥2) : un dossier via la coquille macOS ; le snack Angular est omis. */
+export function triggerMacWebViewBatchDownload(items: MacWebViewDownloadItem[]): void {
+  const bridge = (
+    window as unknown as { webkit?: { messageHandlers?: Record<string, { postMessage: (body: unknown) => void }> } }
+  ).webkit?.messageHandlers?.['facetBatchDownload'];
+  if (!bridge) {
+    window.alert('Téléchargement groupé indisponible dans cette version de Facet.app.');
+    return;
+  }
+  const payload = items.map(item => ({
+    url: item.url.startsWith('http') ? item.url : new URL(item.url, window.location.origin).href,
+    filename: item.filename,
+  }));
+  bridge.postMessage({ items: payload });
+}
+
 export function triggerMacWebViewDownload(url: string): void {
   const absolute = url.startsWith('http') ? url : new URL(url, window.location.origin).href;
   const iframe = document.createElement('iframe');

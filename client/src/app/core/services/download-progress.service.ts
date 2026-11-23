@@ -6,7 +6,12 @@ import { ApiService } from './api.service';
 import { I18nService } from './i18n.service';
 import { I18N } from '../i18n/keys';
 import { HANDLE_SERVER_ERROR_LOCALLY } from '../utils/http-error-context';
-import { downloadBlob, facetUsesMacWebView, triggerMacWebViewDownload } from '../../shared/utils/download';
+import {
+  downloadBlob,
+  facetUsesMacWebView,
+  triggerMacWebViewBatchDownload,
+  triggerMacWebViewDownload,
+} from '../../shared/utils/download';
 import { DownloadProgressSnackComponent } from '../../shared/components/download-progress-snack/download-progress-snack.component';
 
 export interface DownloadItem {
@@ -43,6 +48,10 @@ export class DownloadProgressService {
   /** `current` going false (the page or link changed) stops the batch without a result toast. */
   async run(items: DownloadItem[], current: () => boolean = () => true): Promise<void> {
     if (!items.length) return;
+    if (facetUsesMacWebView() && items.length > 1) {
+      if (current()) triggerMacWebViewBatchDownload(items);
+      return;
+    }
     const done = signal(0);
     const failed = signal(0);
     const cancelled = new Subject<void>();

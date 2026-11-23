@@ -37,6 +37,7 @@ if command -v swiftc >/dev/null 2>&1; then
     "$SCRIPT_DIR/FacetMain.swift" \
     "$SCRIPT_DIR/FacetApp.swift" \
     "$SCRIPT_DIR/FacetWebViewController.swift" \
+    "$SCRIPT_DIR/FacetBatchDownload.swift" \
     -framework AppKit -framework WebKit
   echo "Facet.app executable: Swift (WKWebView + lanceur)"
 else

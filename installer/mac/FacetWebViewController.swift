@@ -15,6 +15,7 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     private var retryTarget: BlockTarget?
     private let downloadHandler = FacetDownloadHandler()
     private var blobSaveMessageHandler: FacetBlobSaveMessageHandler?
+    private var batchDownloadMessageHandler: FacetBatchDownloadMessageHandler?
     private enum Phase { case loading, error, gallery }
     private var phase: Phase = .loading
     /// True après le premier chargement réussi de l’UI (SPA) : les erreurs blob/iframe ne doivent pas remplacer la galerie.
@@ -138,10 +139,14 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         blobSaveMessageHandler = blobHandler
         config.userContentController.add(blobHandler, name: "facetSaveBlob")
         webView = WKWebView(frame: .zero, configuration: config)
+        let batchHandler = FacetBatchDownloadMessageHandler()
+        batchDownloadMessageHandler = batchHandler
+        config.userContentController.add(batchHandler, name: "facetBatchDownload")
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.isHidden = true
+        batchHandler.attach(webView: webView, window: window)
 
         overlayView = NSView()
         overlayView.translatesAutoresizingMaskIntoConstraints = false

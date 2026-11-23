@@ -97,7 +97,7 @@ Il n’y a **pas** d’export ZIP navigateur dans le viewer actuel. Les sorties 
 |--------|----------------|------------|---------------------|
 | Photo / RAW (`/api/download`) | Fiche ou sélection | `fetch` + blob | **WKDownload** (iframe + `Content-Disposition`) |
 | Recadrage social (`/api/photo/social_crop`) | Fiche | blob | **WKDownload** (idem) |
-| Sélection multi | `DownloadProgressService` | blob par fichier | **WKDownload** par URL |
+| Sélection multi | `DownloadProgressService` | blob par fichier | **≥2** : `facetBatchDownload` (1 dossier, progression native) ; **1** : WKDownload |
 | CSV statistiques | `downloadCsv` → `downloadBlob` | blob | **Pont `facetSaveBlob`** → panneau Enregistrer |
 | Manifeste Lightroom | Dialog export → POST JSON puis `downloadBlob` | blob | **Pont `facetSaveBlob`** |
 | Export sidecars / portfolio | Dialog → écriture **sur disque** (chemins serveur) | identique | identique (hors périmètre « téléchargement ») |
