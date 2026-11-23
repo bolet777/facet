@@ -49,7 +49,13 @@ export class DownloadProgressService {
   async run(items: DownloadItem[], current: () => boolean = () => true): Promise<void> {
     if (!items.length) return;
     if (facetUsesMacWebView() && items.length > 1) {
-      if (current()) triggerMacWebViewBatchDownload(items);
+      if (!current()) return;
+      if (!triggerMacWebViewBatchDownload(items)) {
+        this.snackBar.open(this.i18n.t(I18N.errors.action_failed), '', { duration: 4000 });
+        window.alert(
+          'Téléchargement groupé indisponible. Quittez Facet.app, reconstruisez-la (installer/mac/build-facet-app.sh) et relancez après ng build.',
+        );
+      }
       return;
     }
     const done = signal(0);

@@ -1,5 +1,8 @@
 import AppKit
 import WebKit
+import os.log
+
+private let facetBatchLog = OSLog(subsystem: "ca.bolet777.facet.viewer", category: "BatchDownload")
 
 /// Téléchargements groupés : un dossier, fichiers via URLSession (cookies WKWebView).
 final class FacetBatchDownloadCoordinator {
@@ -17,7 +20,9 @@ final class FacetBatchDownloadCoordinator {
     }
 
     func start(items: [(url: URL, filename: String)]) {
+        os_log("start items=%{public}d", log: facetBatchLog, type: .info, items.count)
         guard let webView, webView.url?.host != nil else {
+            os_log("abort: gallery url missing", log: facetBatchLog, type: .error)
             Self.showAlert(title: "Téléchargement impossible", message: "Galerie non prête.")
             return
         }
@@ -27,15 +32,14 @@ final class FacetBatchDownloadCoordinator {
             Self.showAlert(title: "Téléchargement impossible", message: "URL non autorisée.")
             return
         }
-        DispatchQueue.main.async { [weak self] in
-            self?.promptDirectory(count: allowed.count) { directory in
-                guard let directory else { return }
-                self?.run(items: allowed, directory: directory)
-            }
+        promptDirectory(count: allowed.count) { [weak self] directory in
+            guard let self, let directory else { return }
+            self.run(items: allowed, directory: directory)
         }
     }
 
     private func promptDirectory(count: Int, completion: @escaping (URL?) -> Void) {
+        os_log("promptDirectory count=%{public}d", log: facetBatchLog, type: .info, count)
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -47,13 +51,18 @@ final class FacetBatchDownloadCoordinator {
         if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
             panel.directoryURL = downloads
         }
-        if let window {
-            panel.beginSheetModal(for: window) { response in
-                completion(response == .OK ? panel.url : nil)
-            }
-        } else {
-            panel.begin { response in
-                completion(response == .OK ? panel.url : nil)
+        let presenter = window ?? webView?.window ?? NSApp.mainWindow
+        DispatchQueue.main.async {
+            if let presenter {
+                panel.beginSheetModal(for: presenter) { response in
+                    os_log("folder panel sheet %{public}@", log: facetBatchLog, type: .info, response == .OK ? "ok" : "cancel")
+                    completion(response == .OK ? panel.url : nil)
+                }
+            } else {
+                panel.begin { response in
+                    os_log("folder panel begin %{public}@", log: facetBatchLog, type: .info, response == .OK ? "ok" : "cancel")
+                    completion(response == .OK ? panel.url : nil)
+                }
             }
         }
     }
@@ -275,10 +284,17 @@ final class FacetBatchDownloadMessageHandler: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "facetBatchDownload",
-              let body = message.body as? [String: Any],
-              let rawItems = body["items"] as? [[String: Any]],
-              let webView else {
+        guard message.name == "facetBatchDownload" else { return }
+        os_log("facetBatchDownload message received", log: facetBatchLog, type: .info)
+        guard let webView else {
+            os_log("abort: webView nil", log: facetBatchLog, type: .error)
+            FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement impossible", message: "WebView indisponible.")
+            return
+        }
+        guard let body = message.body as? [String: Any],
+              let rawItems = body["items"] as? [[String: Any]] else {
+            os_log("abort: invalid payload", log: facetBatchLog, type: .error)
+            FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement impossible", message: "Format de requête invalide.")
             return
         }
         var parsed: [(url: URL, filename: String)] = []
@@ -286,12 +302,20 @@ final class FacetBatchDownloadMessageHandler: NSObject, WKScriptMessageHandler {
             guard let urlStr = entry["url"] as? String,
                   let filename = entry["filename"] as? String,
                   let url = URL(string: urlStr) else {
+                os_log("abort: bad item entry", log: facetBatchLog, type: .error)
                 FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement impossible", message: "Requête invalide.")
                 return
             }
             parsed.append((url, filename))
         }
-        guard !parsed.isEmpty else { return }
-        FacetBatchDownloadCoordinator(webView: webView, window: window).start(items: parsed)
+        guard !parsed.isEmpty else {
+            os_log("abort: empty items", log: facetBatchLog, type: .error)
+            FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement impossible", message: "Aucun fichier à télécharger.")
+            return
+        }
+        os_log("starting batch count=%{public}d", log: facetBatchLog, type: .info, parsed.count)
+        DispatchQueue.main.async {
+            FacetBatchDownloadCoordinator(webView: webView, window: self.window ?? webView.window).start(items: parsed)
+        }
     }
 }

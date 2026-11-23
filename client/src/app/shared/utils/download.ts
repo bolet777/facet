@@ -4,7 +4,9 @@ import { Observable, firstValueFrom } from 'rxjs';
 export const FACET_MAC_WEBVIEW_UA = 'FacetMacWebView';
 
 export function facetUsesMacWebView(): boolean {
-  return typeof navigator !== 'undefined' && navigator.userAgent.includes(FACET_MAC_WEBVIEW_UA);
+  if (typeof window === 'undefined') return false;
+  const flagged = (window as unknown as { __FACET_MAC_WEBVIEW__?: boolean }).__FACET_MAC_WEBVIEW__ === true;
+  return flagged || (typeof navigator !== 'undefined' && navigator.userAgent.includes(FACET_MAC_WEBVIEW_UA));
 }
 
 /**
@@ -15,19 +17,26 @@ export function facetUsesMacWebView(): boolean {
 export type MacWebViewDownloadItem = { url: string; filename: string };
 
 /** Lot (≥2) : un dossier via la coquille macOS ; le snack Angular est omis. */
-export function triggerMacWebViewBatchDownload(items: MacWebViewDownloadItem[]): void {
+export function triggerMacWebViewBatchDownload(items: MacWebViewDownloadItem[]): boolean {
   const bridge = (
     window as unknown as { webkit?: { messageHandlers?: Record<string, { postMessage: (body: unknown) => void }> } }
   ).webkit?.messageHandlers?.['facetBatchDownload'];
   if (!bridge) {
-    window.alert('Téléchargement groupé indisponible dans cette version de Facet.app.');
-    return;
+    console.warn('FACET_MAC batch: facetBatchDownload bridge missing');
+    return false;
   }
   const payload = items.map(item => ({
     url: item.url.startsWith('http') ? item.url : new URL(item.url, window.location.origin).href,
     filename: item.filename,
   }));
-  bridge.postMessage({ items: payload });
+  try {
+    bridge.postMessage({ items: payload });
+    console.info('FACET_MAC batch: postMessage', { count: payload.length });
+    return true;
+  } catch (err) {
+    console.warn('FACET_MAC batch: postMessage failed', err);
+    return false;
+  }
 }
 
 export function triggerMacWebViewDownload(url: string): void {

@@ -135,13 +135,19 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         config.websiteDataStore = .default()
         // Detected côté Angular (`facetUsesMacWebView`) pour éviter blob: + `<a download>`.
         config.applicationNameForUserAgent = "FacetMacWebView/1"
+        let bridgeFlag = WKUserScript(
+            source: "window.__FACET_MAC_WEBVIEW__=true;",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        config.userContentController.addUserScript(bridgeFlag)
         let blobHandler = FacetBlobSaveMessageHandler(saver: downloadHandler)
         blobSaveMessageHandler = blobHandler
         config.userContentController.add(blobHandler, name: "facetSaveBlob")
-        webView = WKWebView(frame: .zero, configuration: config)
         let batchHandler = FacetBatchDownloadMessageHandler()
         batchDownloadMessageHandler = batchHandler
         config.userContentController.add(batchHandler, name: "facetBatchDownload")
+        webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
