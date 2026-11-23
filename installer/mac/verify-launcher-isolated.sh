@@ -7,6 +7,7 @@ REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ROOT="/tmp/facet-launcher-isolated-$$"
 PORT=58997
 export FACET_LAUNCHER_QUIET=1
+export FACET_LAUNCHER_NO_OPEN=1
 
 PASS=0
 FAIL=0

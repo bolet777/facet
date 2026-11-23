@@ -23,6 +23,8 @@ Calqué sur [`installer/` Windows](../Facet-Env.ps1). Mises à jour code : [UPDA
 | Port pris par **autre** service | Refus de démarrer ; **stop** ne tue pas l’étranger |
 | Fichier `facet-viewer.launch` obsolète | Ignoré / effacé après contrôle `pid` + ligne de commande + `DB_PATH` / `FACET_CONFIG` dans l’environnement |
 
+**Chemins bibliothèque** : `DB_PATH` et `FACET_CONFIG` viennent de `install.env` ou des défauts sous `FACET_INSTALL_ROOT`. Une variable du shell parent (ex. `DB_PATH=/tmp/...`) n’est **pas** reprise sauf si `install.env` la fixe explicitement.
+
 **Adoption** : si Facet tourne déjà avec la **même identité** (`DB_PATH`, `FACET_CONFIG`, port, `viewer.py`), un lancement **`run` / `app`** peut **enregistrer** le PID existant avant réutilisation ou arrêt. En revanche, **`status`** et **`open`** restent **sans effet de bord** (ils ne créent jamais `facet-viewer.launch`). **`stop`** / **Quitter Facet** arrêtent un processus conforme **sans** adoption préalable.
 
 **Concurrence** : `run` / `app` prennent un verrou `data/facet-start.lock.d` (création de répertoire atomique ; propriétaire mort = récupération après crash). Deux lancements rapprochés n’amènent qu’**un** serveur.

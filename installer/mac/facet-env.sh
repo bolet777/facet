@@ -30,6 +30,21 @@ fi
 FACET_INSTALL_ROOT="${FACET_INSTALL_ROOT%/}"
 _facet_source_if_exists "$FACET_INSTALL_ROOT/install.env" || true
 
+_facet_install_env_defines() {
+  local key="$1"
+  local file="$FACET_INSTALL_ROOT/install.env"
+  [[ -f "$file" ]] && grep -q "^${key}=" "$file"
+}
+
+# Chemins bibliothèque : install.env prime ; sinon défauts sous FACET_INSTALL_ROOT.
+# Ne pas hériter DB_PATH/FACET_CONFIG du shell (tests, sessions Cursor, etc.).
+if ! _facet_install_env_defines DB_PATH; then
+  unset DB_PATH
+fi
+if ! _facet_install_env_defines FACET_CONFIG; then
+  unset FACET_CONFIG
+fi
+
 export FACET_CODE="${FACET_CODE:-$HOME/Documents/2-DEV/facet}"
 export FACET_PORT="${FACET_PORT:-5001}"
 export DB_PATH="${DB_PATH:-$FACET_INSTALL_ROOT/data/librairies_scores.db}"

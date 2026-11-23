@@ -44,6 +44,17 @@ _facet_wait_ready() {
 }
 
 _facet_open_browser() {
+  if [[ -n "${FACET_LAUNCHER_NO_OPEN:-}" ]]; then
+    _facet_log "open browser skipped (FACET_LAUNCHER_NO_OPEN)"
+    return 0
+  fi
+  local now
+  now="$(date +%s)"
+  if [[ -n "${_FACET_LAST_BROWSER_OPEN:-}" ]] && (( now - _FACET_LAST_BROWSER_OPEN < 3 )); then
+    _facet_log "open browser skipped (debounce)"
+    return 0
+  fi
+  _FACET_LAST_BROWSER_OPEN=$now
   command -v open >/dev/null 2>&1 && open "$FACET_URL"
 }
 
@@ -131,18 +142,8 @@ _facet_start_foreground_app() {
 
   _facet_log "start app foreground port=$FACET_PORT"
 
-  (
-    if _facet_wait_ready; then
-      _facet_open_browser
-    else
-      _facet_notify "Facet" "Le serveur ne répond pas. Logs : $FACET_LOG_DIR"
-    fi
-  ) &
-  waiter=$!
-
   _facet_on_app_signal() {
     _facet_log "app signal: stopping managed viewer"
-    kill "$waiter" 2>/dev/null || true
     if [[ "$vpid" -gt 0 ]] && _facet_pid_alive "$vpid"; then
       _facet_stop_managed || _facet_stop_pid "$vpid" || kill -TERM "$vpid" 2>/dev/null || true
     else
@@ -157,10 +158,17 @@ _facet_start_foreground_app() {
   vpid=$!
   _facet_write_launch_state "$vpid"
 
+  if _facet_wait_ready; then
+    if [[ "${FACET_APP_OPEN_ON_START:-1}" == 1 ]]; then
+      _facet_open_browser
+    fi
+  else
+    _facet_notify "Facet" "Le serveur ne répond pas. Logs : $FACET_LOG_DIR"
+  fi
+
   if ! wait "$vpid"; then
     _facet_log "viewer exited with error"
   fi
-  kill "$waiter" 2>/dev/null || true
   _facet_clear_launch_state
   _facet_log "app session ended"
 }

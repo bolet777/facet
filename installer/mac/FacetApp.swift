@@ -4,8 +4,22 @@ import Foundation
 final class FacetAppDelegate: NSObject, NSApplicationDelegate {
     private var child: Process?
     private var scriptURL: URL?
+    private var launchFinishedAt = Date()
+    private var lastReopenOpenAt: Date?
+
+    private func launcherEnvironment(appBundle: Bool) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        if appBundle {
+            env["FACET_APP_BUNDLE"] = "1"
+        }
+        for key in ["DB_PATH", "FACET_CONFIG", "FACET_INSTALL_ROOT", "FACET_CODE", "FACET_PORT"] {
+            env.removeValue(forKey: key)
+        }
+        return env
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        launchFinishedAt = Date()
         NSApp.setActivationPolicy(.regular)
 
         guard let res = Bundle.main.resourceURL else {
@@ -24,9 +38,7 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/bash")
         proc.arguments = [script.path, "app"]
-        var env = ProcessInfo.processInfo.environment
-        env["FACET_APP_BUNDLE"] = "1"
-        proc.environment = env
+        proc.environment = launcherEnvironment(appBundle: true)
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         child = proc
@@ -72,9 +84,18 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard let script = scriptURL else { return false }
+        guard let proc = child, proc.isRunning else { return false }
+        // macOS peut appeler reopen au lancement : ne pas doubler l'ouverture navigateur du mode app.
+        guard Date().timeIntervalSince(launchFinishedAt) > 12 else { return false }
+        if let last = lastReopenOpenAt, Date().timeIntervalSince(last) < 3 {
+            return false
+        }
+        lastReopenOpenAt = Date()
+
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/bin/bash")
         open.arguments = [script.path, "open"]
+        open.environment = launcherEnvironment(appBundle: false)
         open.standardOutput = FileHandle.nullDevice
         open.standardError = FileHandle.nullDevice
         try? open.run()
