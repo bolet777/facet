@@ -86,6 +86,30 @@ _facet_prereq() {
   mkdir -p "$FACET_LOG_DIR"
 }
 
+_facet_attach_and_wait() {
+  local pid
+  pid="$(_facet_resolve_managed_pid)"
+  if [[ -z "$pid" ]]; then
+    _facet_log "attach: no managed pid"
+    return 1
+  fi
+  _facet_log "attach: wait pid=$pid"
+  local on_signal
+  on_signal() {
+    _facet_log "attach: signal, stopping"
+    _facet_stop_managed || _facet_stop_pid "$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    _facet_clear_launch_state
+    exit 0
+  }
+  trap on_signal INT TERM
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+  done
+  _facet_clear_launch_state
+  _facet_log "attach: server exited"
+  exit 0
+}
+
 _facet_reuse_ui() {
   if [[ "${FACET_APP_BUNDLE:-}" == 1 ]] && command -v osascript >/dev/null 2>&1; then
     local choice msg
@@ -104,6 +128,10 @@ _facet_reuse_ui() {
       fi
       exit 0
     fi
+  fi
+  if ! _facet_uses_browser_ui && [[ "${FACET_APP_BUNDLE:-}" == 1 ]]; then
+    _facet_log "reuse: webview attach"
+    _facet_attach_and_wait
   fi
   _facet_log "reuse: open UI"
   _facet_open_browser

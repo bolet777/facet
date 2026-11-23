@@ -3,17 +3,20 @@ import WebKit
 
 /// Fenêtre Facet : attente serveur, galerie WKWebView, erreur + réessayer.
 final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
-    private let scriptURL: URL
     private var baseURL: URL?
     private var webView: WKWebView!
+    private var overlayView: NSView!
     private var loadingStack: NSStackView!
     private var errorStack: NSStackView!
-    private var contentBox: NSBox!
+    private var loadingTitle: NSTextField!
+    private var loadingSubtitle: NSTextField!
+    private var errorMessage: NSTextField!
     private var onRetry: (() -> Void)?
     private var retryTarget: BlockTarget?
+    private enum Phase { case loading, error, gallery }
+    private var phase: Phase = .loading
 
-    init(scriptURL: URL) {
-        self.scriptURL = scriptURL
+    init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 840),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -26,54 +29,52 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         window.delegate = self
         window.isReleasedWhenClosed = false
         setupContent()
+        setPhase(.loading, title: "Démarrage de Facet…", subtitle: "Connexion au serveur local")
     }
 
-  required init?(coder: NSCoder) { nil }
+    required init?(coder: NSCoder) { nil }
 
     func setRetryHandler(_ handler: @escaping () -> Void) {
         onRetry = handler
     }
 
-    func showWaiting(_ message: String) {
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        loadingStack.isHidden = false
-        errorStack.isHidden = true
-        webView.isHidden = true
-        if let label = loadingStack.arrangedSubviews.compactMap({ $0 as? NSTextField }).first {
-            label.stringValue = message
+    func showWaiting(_ message: String, subtitle: String = "Connexion au serveur local") {
+        onMain {
+            self.setPhase(.loading, title: message, subtitle: subtitle)
+            self.presentWindow()
         }
     }
 
     func showError(_ message: String) {
-        showWindow(nil)
-        loadingStack.isHidden = true
-        errorStack.isHidden = false
-        webView.isHidden = true
-        if let label = errorStack.arrangedSubviews.compactMap({ $0 as? NSTextField }).first {
-            label.stringValue = message
+        onMain {
+            self.errorMessage.stringValue = message
+            self.setPhase(.error)
+            self.presentWindow()
         }
     }
 
     func loadGallery(url: URL) {
-        baseURL = url
-        loadingStack.isHidden = true
-        errorStack.isHidden = true
-        webView.isHidden = false
-        webView.load(URLRequest(url: url))
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        onMain {
+            self.baseURL = url
+            self.setPhase(.gallery)
+            self.webView.load(URLRequest(url: url))
+            self.presentWindow()
+        }
     }
 
     func showAndFocus() {
-        if let base = baseURL, webView.url == nil || webView.isHidden {
-            loadGallery(url: base)
-        } else {
-            showWindow(nil)
-            window?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+        onMain {
+            switch self.phase {
+            case .gallery:
+                if let base = self.baseURL, self.webView.url == nil {
+                    self.webView.load(URLRequest(url: base))
+                }
+            case .loading:
+                break
+            case .error:
+                break
+            }
+            self.presentWindow()
         }
     }
 
@@ -82,42 +83,91 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         return false
     }
 
-    private func setupContent() {
-        guard let content = window?.contentView else { return }
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
-
-        webView = WKWebView(frame: content.bounds, configuration: config)
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-        webView.autoresizingMask = [.width, .height]
-        webView.isHidden = true
-
-        loadingStack = FacetWebViewController.labeledStack(
-            title: "Démarrage de Facet…",
-            subtitle: "Connexion au serveur local"
-        )
-        errorStack = makeErrorStack()
-
-        contentBox = NSBox(frame: content.bounds)
-        contentBox.boxType = .custom
-        contentBox.borderWidth = 0
-        contentBox.fillColor = NSColor.windowBackgroundColor
-        contentBox.autoresizingMask = [.width, .height]
-
-        loadingStack.frame = content.bounds
-        loadingStack.autoresizingMask = [.width, .height]
-        errorStack.frame = content.bounds
-        errorStack.autoresizingMask = [.width, .height]
-
-        content.addSubview(webView)
-        content.addSubview(contentBox)
-        contentBox.addSubview(loadingStack)
-        contentBox.addSubview(errorStack)
+    private func onMain(_ block: @escaping () -> Void) {
+        if Thread.isMainThread {
+            block()
+        } else {
+            DispatchQueue.main.async(execute: block)
+        }
     }
 
-    private static func labeledStack(title: String, subtitle: String) -> NSStackView {
+    private func presentWindow() {
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        window?.center()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func setPhase(_ newPhase: Phase, title: String? = nil, subtitle: String? = nil) {
+        phase = newPhase
+        switch newPhase {
+        case .loading:
+            if let title { loadingTitle.stringValue = title }
+            if let subtitle { loadingSubtitle.stringValue = subtitle }
+            overlayView.isHidden = false
+            loadingStack.isHidden = false
+            errorStack.isHidden = true
+            webView.isHidden = true
+        case .error:
+            overlayView.isHidden = false
+            loadingStack.isHidden = true
+            errorStack.isHidden = false
+            webView.isHidden = true
+        case .gallery:
+            overlayView.isHidden = true
+            loadingStack.isHidden = true
+            errorStack.isHidden = true
+            webView.isHidden = false
+        }
+    }
+
+    private func setupContent() {
+        guard let content = window?.contentView else { return }
+        content.wantsLayer = true
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.isHidden = true
+
+        overlayView = NSView()
+        overlayView.translatesAutoresizingMaskIntoConstraints = false
+        overlayView.wantsLayer = true
+        overlayView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+
+        loadingStack = Self.makeLoadingStack(title: &loadingTitle, subtitle: &loadingSubtitle)
+        loadingStack.translatesAutoresizingMaskIntoConstraints = false
+        errorStack = makeErrorStack()
+        errorStack.translatesAutoresizingMaskIntoConstraints = false
+        errorStack.isHidden = true
+
+        content.addSubview(webView)
+        content.addSubview(overlayView)
+        overlayView.addSubview(loadingStack)
+        overlayView.addSubview(errorStack)
+
+        let guide = content.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: guide.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+            overlayView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            overlayView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            overlayView.topAnchor.constraint(equalTo: guide.topAnchor),
+            overlayView.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+            loadingStack.centerXAnchor.constraint(equalTo: overlayView.centerXAnchor),
+            loadingStack.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor),
+            errorStack.centerXAnchor.constraint(equalTo: overlayView.centerXAnchor),
+            errorStack.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor),
+            errorStack.widthAnchor.constraint(lessThanOrEqualTo: overlayView.widthAnchor, constant: -48),
+        ])
+    }
+
+    private static func makeLoadingStack(title: inout NSTextField!, subtitle: inout NSTextField!) -> NSStackView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .centerX
@@ -126,13 +176,13 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         spin.style = .spinning
         spin.startAnimation(nil)
         spin.setContentHuggingPriority(.required, for: .vertical)
-        let t = NSTextField(labelWithString: title)
-        t.font = .boldSystemFont(ofSize: 16)
-        let s = NSTextField(labelWithString: subtitle)
-        s.textColor = .secondaryLabelColor
+        title = NSTextField(labelWithString: "Démarrage de Facet…")
+        title.font = .boldSystemFont(ofSize: 16)
+        subtitle = NSTextField(labelWithString: "Connexion au serveur local")
+        subtitle.textColor = .secondaryLabelColor
         stack.addArrangedSubview(spin)
-        stack.addArrangedSubview(t)
-        stack.addArrangedSubview(s)
+        stack.addArrangedSubview(title)
+        stack.addArrangedSubview(subtitle)
         return stack
     }
 
@@ -141,18 +191,17 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 12
-        stack.isHidden = true
-        let t = NSTextField(labelWithString: "Le serveur Facet ne répond pas.")
+        let t = NSTextField(labelWithString: "Facet n’a pas pu démarrer")
         t.font = .boldSystemFont(ofSize: 16)
-        let s = NSTextField(wrappingLabelWithString: "Vérifiez les journaux dans le dossier bibliothèque, puis réessayez.")
-        s.textColor = .secondaryLabelColor
-        s.preferredMaxLayoutWidth = 420
+        errorMessage = NSTextField(wrappingLabelWithString: "")
+        errorMessage.preferredMaxLayoutWidth = 440
+        errorMessage.alignment = .center
         let holder = BlockTarget { [weak self] in self?.onRetry?() }
         retryTarget = holder
         let btn = NSButton(title: "Réessayer", target: holder, action: #selector(BlockTarget.invoke))
         btn.bezelStyle = .rounded
         stack.addArrangedSubview(t)
-        stack.addArrangedSubview(s)
+        stack.addArrangedSubview(errorMessage)
         stack.addArrangedSubview(btn)
         return stack
     }
@@ -161,6 +210,22 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         guard let base = baseURL, let host = url.host, let baseHost = base.host else { return false }
         if host != baseHost { return false }
         return url.port == base.port
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        onMain { self.setPhase(.gallery) }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        onMain {
+            self.showError("Chargement impossible : \(error.localizedDescription)")
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        onMain {
+            self.showError("Chargement interrompu : \(error.localizedDescription)")
+        }
     }
 
     func webView(
@@ -201,7 +266,7 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     ) -> WKWebView? {
         guard let url = navigationAction.request.url else { return nil }
         if isFacetOrigin(url) {
-            webView.load(navigationAction.request)
+            onMain { webView.load(navigationAction.request) }
         } else if ["http", "https"].contains(url.scheme ?? "") {
             NSWorkspace.shared.open(url)
         }
@@ -214,12 +279,14 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping ([URL]?) -> Void)
     {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.canChooseDirectories = parameters.allowsDirectories
-        panel.canChooseFiles = true
-        panel.begin { response in
-            completionHandler(response == .OK ? panel.urls : nil)
+        onMain {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.canChooseDirectories = parameters.allowsDirectories
+            panel.canChooseFiles = true
+            panel.begin { response in
+                completionHandler(response == .OK ? panel.urls : nil)
+            }
         }
     }
 }

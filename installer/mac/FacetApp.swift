@@ -49,7 +49,8 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
     private func resolveFacetURL() -> URL? {
         let (code, text) = runLauncher(["url"])
-        guard code == 0, let url = URL(string: text) else { return nil }
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        guard code == 0, let url = URL(string: line), url.host != nil else { return nil }
         return url
     }
 
@@ -65,25 +66,25 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
         func poll() {
             guard child?.isRunning == true else {
-                onFailure()
+                DispatchQueue.main.async { onFailure() }
                 return
             }
             if runLauncherStatus() == 0 {
                 serverReady = true
-                onReady()
+                DispatchQueue.main.async { onReady() }
                 return
             }
             attempts += 1
             if attempts >= maxAttempts {
                 launchFailed = true
-                onFailure()
+                DispatchQueue.main.async { onFailure() }
                 return
             }
             let again = DispatchWorkItem { poll() }
             readinessPoll = again
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.35, execute: again)
         }
-        poll()
+        DispatchQueue.global(qos: .utility).async { poll() }
     }
 
     private func startLauncherChild() {
@@ -157,9 +158,10 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         uiMode = resolveUIMode()
 
         if uiMode == "webview" {
-            let wvc = FacetWebViewController(scriptURL: script)
+            let wvc = FacetWebViewController()
             wvc.setRetryHandler { [weak self] in self?.retryLaunch() }
             webViewController = wvc
+            wvc.showWaiting("Démarrage de Facet…")
         }
 
         startLauncherChild()
@@ -168,12 +170,23 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func childExited(_ note: Notification) {
         readinessPoll?.cancel()
-        if uiMode == "webview", !serverReady || launchFailed {
-            webViewController?.showError("Le serveur Facet s’est arrêté.")
-        } else if uiMode == "webview" {
-            webViewController?.showError("Le serveur Facet s’est arrêté. Fermez l’application avec Cmd+Q.")
-        } else {
-            NSApp.terminate(nil)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.uiMode == "webview" {
+                if self.runLauncherStatus() == 0 {
+                    self.serverReady = true
+                    if let url = self.facetBaseURL ?? self.resolveFacetURL() {
+                        self.facetBaseURL = url
+                        self.webViewController?.loadGallery(url: url)
+                    }
+                    return
+                }
+                self.webViewController?.showError(
+                    "Le serveur Facet s’est arrêté.\nUtilisez Réessayer ou quittez avec Cmd+Q."
+                )
+            } else {
+                NSApp.terminate(nil)
+            }
         }
     }
 
