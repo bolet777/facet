@@ -53,5 +53,18 @@ _stop
 sleep 2
 _assert "stopped cleanly" bash -c "! $SCRIPT_DIR/launch-facet.sh status"
 
+_stop
+sleep 1
+python3 -m http.server "$FACET_PORT" --bind 127.0.0.1 &
+hspid=$!
+sleep 1
+set +e
+"$SCRIPT_DIR/launch-facet.sh" run >/dev/null 2>&1
+blocked=$?
+set -e
+kill "$hspid" 2>/dev/null
+wait "$hspid" 2>/dev/null || true
+_assert "port blocked rejects start" test "$blocked" -ne 0
+
 echo "=== $PASS passed, $FAIL failed ==="
 [[ "$FAIL" -eq 0 ]]

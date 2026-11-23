@@ -156,16 +156,20 @@ _facet_cmd_status() {
 }
 
 _facet_cmd_stop() {
-  if _facet_stop_managed; then
-    echo "Facet arrêté."
-    [[ -z "${FACET_LAUNCHER_QUIET:-}" ]] && _facet_notify "Facet" "Serveur arrêté."
-    exit 0
+  if _facet_managed_running; then
+    if _facet_stop_managed; then
+      echo "Facet arrêté."
+      [[ -z "${FACET_LAUNCHER_QUIET:-}" ]] && _facet_notify "Facet" "Serveur arrêté."
+      exit 0
+    fi
+    _facet_notify "Facet" "Arrêt refusé : le processus ne correspond pas à cette bibliothèque."
+    exit 1
   fi
   if _facet_port_blocked_by_other; then
     _facet_notify "Facet" "Le port $FACET_PORT est utilisé par un autre programme — arrêt refusé."
     exit 1
   fi
-  _facet_notify "Facet" "Aucun serveur Facet géré à arrêter."
+  [[ -z "${FACET_LAUNCHER_QUIET:-}" ]] && _facet_notify "Facet" "Aucun serveur Facet géré à arrêter."
   exit 0
 }
 
