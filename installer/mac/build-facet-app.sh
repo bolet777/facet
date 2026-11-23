@@ -7,6 +7,12 @@ DEST="${1:-$HOME/Applications/Facet.app}"
 MACOS="$DEST/Contents/MacOS"
 RES="$DEST/Contents/Resources"
 
+if [[ ! -f "$SCRIPT_DIR/Facet.png" ]]; then
+  echo "Facet.png manquant dans installer/mac (icône source)." >&2
+  exit 1
+fi
+bash "$SCRIPT_DIR/build-facet-icons.sh"
+
 rm -rf "$DEST"
 mkdir -p "$MACOS" "$RES"
 
@@ -54,7 +60,7 @@ cat >"$DEST/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key>
   <string>Facet</string>
   <key>CFBundleIconFile</key>
-  <string></string>
+  <string>Facet</string>
   <key>CFBundleIdentifier</key>
   <string>ca.bolet777.facet.viewer</string>
   <key>CFBundleName</key>
@@ -77,6 +83,7 @@ cat >"$DEST/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
+cp "$SCRIPT_DIR/Facet.icns" "$RES/Facet.icns"
 cp "$SCRIPT_DIR/install.env.example" "$RES/install.env.example"
 echo "Facet.app → $DEST"
 echo "Configurez ~/.config/facet/install.env (FACET_INSTALL_ROOT) puis lancez l'app."

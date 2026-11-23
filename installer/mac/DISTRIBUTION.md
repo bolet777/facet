@@ -47,7 +47,7 @@ Référence fonctionnelle webview : commit **`604aa785`**.
 
 ### 4. Identité visuelle et version
 
-- [ ] **Icône** `.icns` dans `Facet.app` (`CFBundleIconFile`)
+- [x] **Icône** `Facet.png` → `build-facet-icons.sh` → `Facet.icns` (`CFBundleIconFile`)
 - [ ] Aligner `CFBundleShortVersionString` / `CFBundleVersion` sur la version Facet ou date du lanceur
 - [ ] (Optionnel) Afficher version dans titre fenêtre ou menu Aide
 

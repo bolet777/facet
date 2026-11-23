@@ -12,7 +12,7 @@ Validation détaillée : [VALIDATION.md](VALIDATION.md) — distribution à tier
 1. Dossier bibliothèque (`data/`, `config/`, `logs/`).
 2. `cp installer/mac/install.env.example …/Facet/install.env`
 3. `~/.config/facet/install.env` avec `FACET_INSTALL_ROOT="/chemin/vers/Facet"`
-4. `bash installer/mac/build-facet-app.sh` → `~/Applications/Facet.app` + `Quit Facet.command`
+4. `bash installer/mac/build-facet-app.sh` → `~/Applications/Facet.app` + `Quit Facet.command` (icône : `installer/mac/Facet.png` → `Facet.icns`)
 5. Glisser **Facet.app** dans le Dock.
 
 ## Politique serveur
