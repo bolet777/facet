@@ -137,4 +137,13 @@ log stream --predicate 'subsystem == "ca.bolet777.facet.viewer" AND category == 
 
 Jalons attendus : `jsMessage` → `parseOK` → `dirPrompt` → `dirChosen` → `batchModeOn` → `progressShow` → `itemBegin` → `iframeJS` → `waitDownload` → `downloadDest` → `downloadFinish` → `itemDone` → … → `summary`.
 
-La progression lot utilise l’**overlay sibling** (`overlayView` + `webView` visibles) ; pas de `NSVisualEffectView` recouvrant la hiérarchie du WKWebView.
+Progression lot par défaut : **titre de fenêtre** (`FACET_BATCH_PROGRESS=windowTitle`, ou `overlay` / `none`).
+
+Repro contrôlée (même pont JS + WKDownload, sans bibliothèque) :
+
+```bash
+FACET_DIAG_BATCH=1 bash installer/mac/build-facet-app.sh
+bash installer/mac/run-batch-repro.sh
+```
+
+Sortie attendue : `RESULTAT: 3 fichiers OK` et jalons jusqu’à `summary saved=3`.
