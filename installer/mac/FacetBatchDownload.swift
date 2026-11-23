@@ -4,7 +4,7 @@ import os.log
 
 private let facetBatchLog = OSLog(subsystem: "ca.bolet777.facet.viewer", category: "BatchDownload")
 
-/// Téléchargements groupés : un dossier, fichiers via URLSession (cookies WKWebView).
+/// Téléchargements groupés : un dossier, fichiers via URLSession (cookies WKWebView + Bearer optionnel).
 final class FacetBatchDownloadCoordinator {
     private weak var webView: WKWebView?
     private weak var window: NSWindow?
@@ -13,29 +13,45 @@ final class FacetBatchDownloadCoordinator {
     private var cancelButton: NSButton?
     private var progressBar: NSProgressIndicator?
     private var statusLabel: NSTextField?
+    private let bearerToken: String?
+    private var urlSession: URLSession?
+    private let onComplete: (() -> Void)?
 
-    init(webView: WKWebView, window: NSWindow?) {
+    init(webView: WKWebView, window: NSWindow?, bearerToken: String? = nil, onComplete: (() -> Void)? = nil) {
         self.webView = webView
         self.window = window
+        self.bearerToken = bearerToken
+        self.onComplete = onComplete
     }
 
     func start(items: [(url: URL, filename: String)]) {
-        os_log("start items=%{public}d", log: facetBatchLog, type: .info, items.count)
+        os_log("start items=%{public}d bearer=%{public}@", log: facetBatchLog, type: .info, items.count, bearerToken == nil ? "no" : "yes")
         guard let webView, webView.url?.host != nil else {
             os_log("abort: gallery url missing", log: facetBatchLog, type: .error)
             Self.showAlert(title: "Téléchargement impossible", message: "Galerie non prête.")
+            finishCoordinator()
             return
         }
-        guard let base = webView.url else { return }
+        guard let base = webView.url else { finishCoordinator(); return }
         let allowed = items.filter { url, _ in Self.sameOrigin(url, base: base) }
         guard allowed.count == items.count, !allowed.isEmpty else {
             Self.showAlert(title: "Téléchargement impossible", message: "URL non autorisée.")
+            finishCoordinator()
             return
         }
         promptDirectory(count: allowed.count) { [weak self] directory in
-            guard let self, let directory else { return }
+            guard let self, let directory else {
+                self?.finishCoordinator()
+                return
+            }
             self.run(items: allowed, directory: directory)
         }
+    }
+
+    private func finishCoordinator() {
+        urlSession?.invalidateAndCancel()
+        urlSession = nil
+        onComplete?()
     }
 
     private func promptDirectory(count: Int, completion: @escaping (URL?) -> Void) {
@@ -72,98 +88,176 @@ final class FacetBatchDownloadCoordinator {
         showProgressPanel(total: items.count)
         let store = webView?.configuration.websiteDataStore.httpCookieStore
         store?.getAllCookies { [weak self] cookies in
-            self?.downloadAll(items: items, directory: directory, cookies: cookies)
+            guard let self else { return }
+            self.urlSession = Self.makeSession(cookies: cookies)
+            self.downloadAll(items: items, directory: directory)
         }
     }
 
-    private func downloadAll(items: [(url: URL, filename: String)], directory: URL, cookies: [HTTPCookie]) {
+    private func downloadAll(items: [(url: URL, filename: String)], directory: URL) {
         Task { [weak self] in
             guard let self else { return }
             var saved = 0
-            var failed = 0
+            var failures: [(name: String, reason: String)] = []
             var halt = false
             for (index, item) in items.enumerated() {
-                if self.cancelled || halt {
-                    break
-                }
+                if self.cancelled || halt { break }
+                let label = item.filename
+                os_log("item begin %{public}@ url=%{public}@", log: facetBatchLog, type: .info, label, item.url.path)
                 await MainActor.run {
-                    self.updateProgress(done: index, total: items.count, name: item.filename)
+                    self.updateProgress(done: index, total: items.count, name: label)
                 }
                 do {
-                    try await self.downloadOne(url: item.url, suggestedName: item.filename, directory: directory, cookies: cookies)
+                    try await self.downloadOne(url: item.url, suggestedName: label, directory: directory)
                     saved += 1
+                    os_log("item ok %{public}@", log: facetBatchLog, type: .info, label)
+                } catch let err as BatchDownloadError {
+                    let reason = err.userMessage
+                    os_log("item fail %{public}@ %{public}@", log: facetBatchLog, type: .error, label, reason)
+                    failures.append((label, reason))
+                    if err.haltsBatch { halt = true }
                 } catch {
-                    if let err = error as? BatchDownloadError, case .auth = err {
-                        halt = true
-                    }
-                    failed += 1
+                    let reason = error.localizedDescription
+                    os_log("item fail %{public}@ %{public}@", log: facetBatchLog, type: .error, label, reason)
+                    failures.append((label, reason))
                 }
                 await MainActor.run {
-                    self.updateProgress(done: index + 1, total: items.count, name: item.filename)
+                    self.updateProgress(done: index + 1, total: items.count, name: label)
                 }
             }
             let wasCancelled = self.cancelled
             let finalSaved = saved
-            let finalFailed = failed
+            let failureLines = failures.map { "• \($0.name) : \($0.reason)" }.joined(separator: "\n")
             let destPath = directory.path
             let total = items.count
             await MainActor.run {
                 self.closeProgressPanel()
+                self.finishCoordinator()
                 if wasCancelled {
                     Self.showAlert(
                         title: "Téléchargement annulé",
-                        message: "\(finalSaved) fichier(s) enregistré(s) sur \(total) avant l’annulation."
-                    )
-                } else if finalFailed == 0 {
-                    Self.showAlert(
-                        title: "Téléchargement terminé",
-                        message: "\(finalSaved) fichier(s) enregistré(s) dans\n\(destPath)."
+                        message: Self.summaryBody(saved: finalSaved, failed: failures.count, total: total, destPath: destPath, failures: failureLines, cancelled: true)
                     )
                 } else {
                     Self.showAlert(
                         title: "Téléchargement terminé",
-                        message: "\(finalSaved) réussite(s), \(finalFailed) échec(s) sur \(total)."
+                        message: Self.summaryBody(saved: finalSaved, failed: failures.count, total: total, destPath: destPath, failures: failureLines, cancelled: false)
                     )
                 }
             }
         }
+    }
+
+    private static func summaryBody(
+        saved: Int,
+        failed: Int,
+        total: Int,
+        destPath: String,
+        failures: String,
+        cancelled: Bool
+    ) -> String {
+        var lines: [String] = []
+        if cancelled {
+            lines.append("\(saved) fichier(s) enregistré(s) sur \(total) avant l’annulation.")
+        } else if failed == 0 {
+            lines.append("\(saved) fichier(s) enregistré(s) dans")
+            lines.append(destPath)
+        } else {
+            lines.append("\(saved) réussite(s), \(failed) échec(s) sur \(total).")
+            if saved > 0 { lines.append("Dossier : \(destPath)") }
+        }
+        if !failures.isEmpty {
+            lines.append("")
+            lines.append("Échecs :")
+            lines.append(failures)
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func downloadOne(
         url: URL,
         suggestedName: String,
-        directory: URL,
-        cookies: [HTTPCookie]
+        directory: URL
     ) async throws {
         if cancelled { throw BatchDownloadError.cancelled }
+        guard let session = urlSession else { throw BatchDownloadError.session }
         var request = URLRequest(url: url)
-        let header = HTTPCookie.requestHeaderFields(with: cookies)
-        for (key, value) in header {
-            request.setValue(value, forHTTPHeaderField: key)
+        request.httpShouldHandleCookies = true
+        if let bearer = bearerToken, !bearer.isEmpty {
+            request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         }
-        let (temp, response) = try await URLSession.shared.download(for: request)
+        let (temp, response) = try await session.download(for: request)
+        defer { if !FileManager.default.fileExists(atPath: temp.path) { /* moved or removed */ } }
         if cancelled {
             try? FileManager.default.removeItem(at: temp)
             throw BatchDownloadError.cancelled
         }
         guard let http = response as? HTTPURLResponse else {
-            throw BatchDownloadError.http
+            try? FileManager.default.removeItem(at: temp)
+            throw BatchDownloadError.http(status: 0)
         }
+        os_log("item http %{public}d type=%{public}@", log: facetBatchLog, type: .info, http.statusCode, http.mimeType ?? "?")
         if http.statusCode == 401 || http.statusCode == 403 {
+            try? FileManager.default.removeItem(at: temp)
             throw BatchDownloadError.auth
         }
         guard (200 ... 299).contains(http.statusCode) else {
-            throw BatchDownloadError.http
+            try? FileManager.default.removeItem(at: temp)
+            throw BatchDownloadError.http(status: http.statusCode)
         }
+        let mime = http.mimeType?.lowercased() ?? ""
+        if mime.contains("text/html") || mime.contains("application/json") {
+            try? FileManager.default.removeItem(at: temp)
+            throw BatchDownloadError.notImage(detail: mime.isEmpty ? "type inconnu" : mime)
+        }
+        try Self.validateDownloadedFile(at: temp, mime: mime)
         let name = Self.filename(from: http, fallback: suggestedName)
         let dest = Self.uniqueFileURL(directory: directory, filename: name)
-        try FileManager.default.moveItem(at: temp, to: dest)
+        do {
+            try FileManager.default.moveItem(at: temp, to: dest)
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw BatchDownloadError.write(detail: error.localizedDescription)
+        }
         guard FileManager.default.fileExists(atPath: dest.path),
               let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path),
               let size = attrs[.size] as? Int64, size > 0 else {
             try? FileManager.default.removeItem(at: dest)
             throw BatchDownloadError.empty
         }
+        try Self.validateDownloadedFile(at: dest, mime: mime)
+    }
+
+    private static func validateDownloadedFile(at url: URL, mime: String) throws {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            throw BatchDownloadError.empty
+        }
+        defer { try? handle.close() }
+        let prefix = try handle.read(upToCount: 256) ?? Data()
+        if prefix.isEmpty { throw BatchDownloadError.empty }
+        if let text = String(data: prefix, encoding: .utf8)?.lowercased() {
+            if text.contains("<!doctype") || text.hasPrefix("{") || text.hasPrefix("[") {
+                throw BatchDownloadError.notImage(detail: "réponse HTML/JSON (session expirée ?)")
+            }
+        }
+        if mime.hasPrefix("image/") || mime.contains("octet-stream") { return }
+        if prefix.starts(with: [0xFF, 0xD8, 0xFF]) { return }
+        if prefix.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return }
+        if prefix.starts(with: [0x52, 0x49, 0x46, 0x46]) { return } // webp riff
+        throw BatchDownloadError.notImage(detail: mime.isEmpty ? "format non reconnu" : mime)
+    }
+
+    private static func makeSession(cookies: [HTTPCookie]) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = true
+        config.httpCookieAcceptPolicy = .always
+        config.waitsForConnectivity = true
+        let storage = HTTPCookieStorage()
+        for cookie in cookies {
+            storage.setCookie(cookie)
+        }
+        config.httpCookieStorage = storage
+        return URLSession(configuration: config)
     }
 
     private static func filename(from response: HTTPURLResponse, fallback: String) -> String {
@@ -246,6 +340,7 @@ final class FacetBatchDownloadCoordinator {
 
     @objc private func cancelBatch() {
         cancelled = true
+        urlSession?.invalidateAndCancel()
         cancelButton?.isEnabled = false
         statusLabel?.stringValue = "Annulation…"
     }
@@ -261,9 +356,29 @@ final class FacetBatchDownloadCoordinator {
 
     private enum BatchDownloadError: Error {
         case cancelled
-        case http
+        case session
+        case http(status: Int)
         case empty
         case auth
+        case notImage(detail: String)
+        case write(detail: String)
+
+        var haltsBatch: Bool {
+            if case .auth = self { return true }
+            return false
+        }
+
+        var userMessage: String {
+            switch self {
+            case .cancelled: return "Annulé"
+            case .session: return "Session réseau indisponible"
+            case .http(let status): return status > 0 ? "HTTP \(status)" : "Réponse HTTP invalide"
+            case .empty: return "Fichier vide"
+            case .auth: return "Authentification requise (HTTP 401/403)"
+            case .notImage(let detail): return "Pas une image (\(detail))"
+            case .write(let detail): return "Écriture : \(detail)"
+            }
+        }
     }
 
     private static func sameOrigin(_ url: URL, base: URL) -> Bool {
@@ -277,6 +392,7 @@ final class FacetBatchDownloadCoordinator {
 final class FacetBatchDownloadMessageHandler: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
     private weak var window: NSWindow?
+    private var activeCoordinator: FacetBatchDownloadCoordinator?
 
     func attach(webView: WKWebView, window: NSWindow?) {
         self.webView = webView
@@ -291,12 +407,17 @@ final class FacetBatchDownloadMessageHandler: NSObject, WKScriptMessageHandler {
             FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement impossible", message: "WebView indisponible.")
             return
         }
+        guard activeCoordinator == nil else {
+            FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement en cours", message: "Un lot est déjà en cours.")
+            return
+        }
         guard let body = message.body as? [String: Any],
               let rawItems = body["items"] as? [[String: Any]] else {
             os_log("abort: invalid payload", log: facetBatchLog, type: .error)
             FacetBatchDownloadCoordinator.showAlert(title: "Téléchargement impossible", message: "Format de requête invalide.")
             return
         }
+        let bearer = body["bearer"] as? String
         var parsed: [(url: URL, filename: String)] = []
         for entry in rawItems {
             guard let urlStr = entry["url"] as? String,
@@ -314,8 +435,17 @@ final class FacetBatchDownloadMessageHandler: NSObject, WKScriptMessageHandler {
             return
         }
         os_log("starting batch count=%{public}d", log: facetBatchLog, type: .info, parsed.count)
-        DispatchQueue.main.async {
-            FacetBatchDownloadCoordinator(webView: webView, window: self.window ?? webView.window).start(items: parsed)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let coord = FacetBatchDownloadCoordinator(
+                webView: webView,
+                window: self.window ?? webView.window,
+                bearerToken: bearer
+            ) { [weak self] in
+                self?.activeCoordinator = nil
+            }
+            self.activeCoordinator = coord
+            coord.start(items: parsed)
         }
     }
 }
