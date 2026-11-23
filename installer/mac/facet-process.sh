@@ -1,0 +1,194 @@
+# shellcheck shell=bash
+# Process identity and launch-state helpers for Facet macOS. Dot-source only.
+
+_facet_launch_file() {
+  echo "${FACET_INSTALL_ROOT}/data/facet-viewer.launch"
+}
+
+_facet_launch_log() {
+  echo "${FACET_LOG_DIR}/launcher.log"
+}
+
+_facet_log() {
+  local msg="$1"
+  mkdir -p "$FACET_LOG_DIR"
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$msg" >>"$(_facet_launch_log)"
+}
+
+_facet_read_launch_field() {
+  local key="$1"
+  local file val
+  file="$(_facet_launch_file)"
+  [[ -f "$file" ]] || return 0
+  val="$(awk -F= -v k="$key" '$1 == k { print substr($0, index($0, "=") + 1); exit }' "$file")"
+  [[ -n "$val" ]] && printf '%s' "$val"
+  return 0
+}
+
+_facet_write_launch_state() {
+  local pid="$1"
+  local file
+  file="$(_facet_launch_file)"
+  mkdir -p "$(dirname "$file")"
+  cat >"$file" <<EOF
+pid=$pid
+port=$FACET_PORT
+host=$FACET_HOST
+db_path=$DB_PATH
+config_path=$FACET_CONFIG
+python_path=$FACET_PYTHON
+facet_code=$FACET_CODE
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+EOF
+  _facet_log "record pid=$pid port=$FACET_PORT db=$DB_PATH"
+}
+
+_facet_clear_launch_state() {
+  rm -f "$(_facet_launch_file)"
+  _facet_log "cleared launch state"
+}
+
+_facet_pid_alive() {
+  local pid="$1"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+# Command line of pid must look like our viewer on this port/host.
+_facet_cmdline_matches() {
+  local pid="$1"
+  local args
+  args="$(ps -p "$pid" -o args= 2>/dev/null)" || return 1
+  [[ "$args" == *viewer.py* ]] || return 1
+  [[ "$args" == *"--port $FACET_PORT"* ]] || return 1
+  [[ "$args" == *"--host $FACET_HOST"* ]] || return 1
+  local cwd
+  cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
+  [[ -n "$cwd" && "$cwd" == "$FACET_CODE" ]] || return 1
+  return 0
+}
+
+# Environment must carry our DB and config (set by the launcher).
+_facet_environ_matches() {
+  local pid="$1"
+  local envline
+  envline="$(ps eww -p "$pid" 2>/dev/null)" || return 1
+  [[ "$envline" == *"DB_PATH=$DB_PATH"* ]] || return 1
+  [[ "$envline" == *"FACET_CONFIG=$FACET_CONFIG"* ]] || return 1
+  return 0
+}
+
+# True when pid is the viewer this install manages (record + live checks).
+_facet_verify_managed_pid() {
+  local pid="$1"
+  local recorded
+  recorded="$(_facet_read_launch_field pid)"
+  if [[ -n "$recorded" && "$recorded" != "$pid" ]]; then
+    return 1
+  fi
+  _facet_pid_alive "$pid" || return 1
+  _facet_cmdline_matches "$pid" || return 1
+  _facet_environ_matches "$pid" || return 1
+  return 0
+}
+
+# Find a listener on FACET_PORT that matches identity (even without a launch file).
+_facet_find_managed_listener_pid() {
+  local pid
+  for pid in $(lsof -nP -iTCP:"$FACET_PORT" -sTCP:LISTEN -t 2>/dev/null); do
+    if _facet_cmdline_matches "$pid" && _facet_environ_matches "$pid"; then
+      echo "$pid"
+      return 0
+    fi
+  done
+  return 1
+}
+
+_facet_health_ok() {
+  local url="http://${FACET_HOST}:${FACET_PORT}/health"
+  curl -sf --connect-timeout 2 --max-time 4 "$url" >/dev/null 2>&1
+}
+
+_facet_port_listening() {
+  lsof -nP -iTCP:"$FACET_PORT" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+# Stale launch file when pid dead or identity mismatch.
+_facet_reconcile_launch_state() {
+  local pid
+  pid="$(_facet_read_launch_field pid)"
+  if [[ -z "$pid" ]]; then
+    return 0
+  fi
+  if _facet_verify_managed_pid "$pid"; then
+    return 0
+  fi
+  _facet_log "stale launch state (pid=$pid)"
+  _facet_clear_launch_state
+}
+
+# Managed server ready: health + verified process.
+_facet_managed_running() {
+  _facet_reconcile_launch_state
+  local pid
+  pid="$(_facet_read_launch_field pid)"
+  if [[ -n "$pid" ]] && _facet_verify_managed_pid "$pid" && _facet_health_ok; then
+    return 0
+  fi
+  pid="$( (_facet_find_managed_listener_pid) 2>/dev/null || true)"
+  if [[ -n "$pid" ]] && _facet_health_ok; then
+    _facet_write_launch_state "$pid"
+    _facet_log "adopted running pid=$pid"
+    return 0
+  fi
+  return 1
+}
+
+# Something else owns the port (not our viewer identity).
+_facet_port_blocked_by_other() {
+  _facet_port_listening || return 1
+  _facet_managed_running && return 1
+  return 0
+}
+
+_facet_stop_pid() {
+  local pid="$1"
+  local i
+  if ! _facet_verify_managed_pid "$pid"; then
+    return 1
+  fi
+  _facet_log "stop TERM pid=$pid"
+  kill -TERM "$pid" 2>/dev/null || return 1
+  for ((i = 0; i < 30; i++)); do
+    _facet_pid_alive "$pid" || break
+    sleep 0.2
+  done
+  if _facet_pid_alive "$pid"; then
+    _facet_log "stop KILL pid=$pid"
+    kill -KILL "$pid" 2>/dev/null || true
+    sleep 0.5
+  fi
+  ! _facet_pid_alive "$pid"
+}
+
+_facet_stop_managed() {
+  _facet_reconcile_launch_state
+  local pid
+  pid="$(_facet_read_launch_field pid)"
+  if [[ -z "$pid" ]]; then
+    pid="$( (_facet_find_managed_listener_pid) 2>/dev/null || true)"
+  fi
+  if [[ -z "$pid" ]]; then
+    _facet_log "stop: no managed process"
+    _facet_clear_launch_state
+    return 0
+  fi
+  if ! _facet_verify_managed_pid "$pid"; then
+    _facet_log "stop: pid $pid failed identity check"
+    return 1
+  fi
+  if _facet_stop_pid "$pid"; then
+    _facet_clear_launch_state
+    return 0
+  fi
+  return 1
+}

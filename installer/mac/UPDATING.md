@@ -1,0 +1,62 @@
+# Mettre à jour Facet sans perdre la bibliothèque macOS
+
+Données (`data/`, `config/`, `install.env`) vivent **hors** du clone git. Le code vit dans `FACET_CODE`.
+
+## Routine (souvent suffisante)
+
+```bash
+cd "$FACET_CODE"
+git fetch upstream
+git merge upstream/master   # ou rebase sur votre branche installer/mac
+```
+
+Puis, **si** le dépôt a changé côté dépendances Python ou client Angular :
+
+```bash
+bash install.sh             # ou install.sh --skip-client si seul le backend a bougé
+```
+
+Si `installer/mac/` a changé :
+
+```bash
+bash installer/mac/build-facet-app.sh
+```
+
+## Quand un `git pull` seul ne suffit pas
+
+| Signal | Action |
+|--------|--------|
+| `requirements*.txt` / lockfiles modifiés | `bash install.sh` (recrée le venv si le script l’exige) |
+| `client/` modifié | `cd client && npm ci && npm run build` ou `install.sh` complet |
+| Migration `database.py` annoncée dans CHANGELOG | `venv/bin/python database.py` sur **votre** `DB_PATH` |
+| Nouveau modèle / profil VRAM | rescan ou commandes doc |
+| `installer/mac/` modifié | `build-facet-app.sh` |
+| Conflit sur `scoring_config.json` dans le clone | **Ignorer** — votre config est dans `FACET_INSTALL_ROOT/config/` |
+
+## Branche `installer/mac` (fork)
+
+```bash
+git checkout installer/mac
+git fetch upstream
+git merge upstream/master    # intégrer Facet amont
+# résoudre conflits (surtout hors installer/mac/)
+git checkout master          # si besoin de basculer
+```
+
+Conserver les overrides personnels uniquement dans `install.env` (non versionné).
+
+## Vérifier après mise à jour
+
+```bash
+bash installer/mac/verify-launcher.sh
+bash installer/mac/launch-facet.sh status
+```
+
+## Rollback code
+
+```bash
+git checkout <sha-connue>
+bash install.sh   # si l’ancien commit l’exigeait
+```
+
+La base `librairies_scores.db` n’est pas affectée par le rollback git.
