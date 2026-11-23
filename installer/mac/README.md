@@ -4,6 +4,9 @@ Coquille Dock pour le viewer : le **code** et le **venv** restent dans le clone 
 
 Calqué sur [`installer/` Windows](../Facet-Env.ps1). Mises à jour code : [UPDATING.md](UPDATING.md).
 
+**Référence fonctionnelle** (webview Dock validée manuellement) : commit **`604aa785`**.  
+Validation détaillée : [VALIDATION.md](VALIDATION.md) — distribution à tiers : [DISTRIBUTION.md](DISTRIBUTION.md).
+
 ## Première utilisation
 
 1. Dossier bibliothèque (`data/`, `config/`, `logs/`).
@@ -58,11 +61,16 @@ launch-facet.sh run | app | open | stop | status
 
 ## Tests
 
+**Automatisés** (lanceur / cycle de vie — pas de validation pixel WKWebView) :
+
 ```bash
-bash installer/mac/verify-launcher-isolated.sh   # sandbox /tmp, sans volume Photos
-bash installer/mac/verify-launcher.sh            # install.env courant, tests génériques (sans ouvrir le navigateur)
-bash installer/mac/verify-launcher-library.sh 1000   # optionnel : contrôle *votre* bibliothèque (seuil personnalisable)
+bash installer/mac/verify-launcher-isolated.sh
+bash installer/mac/verify-launcher-webview.sh
+bash installer/mac/verify-launcher.sh            # install.env courant
+bash installer/mac/verify-launcher-library.sh 1000   # optionnel, *votre* bibliothèque
 ```
+
+**Manuels** (Facet.app) : voir [VALIDATION.md](VALIDATION.md) — scénarios Dock/webview validés après `604aa785` ; checklist exports / Lightroom / liens **à faire** avant extension.
 
 Réouverture Dock : `Facet.app` n’appelle `open` qu’après un `launch-facet.sh status` réussi (serveur prêt), pas après un délai fixe.
 

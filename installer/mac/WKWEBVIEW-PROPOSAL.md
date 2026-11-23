@@ -1,4 +1,6 @@
-# Étape 3 — proposition fenêtre native (WKWebView)
+# Étape 3 — fenêtre native (WKWebView)
+
+**Statut** : **3a livré** (`604aa785`) — fenêtre, attente, chargement, Cmd+Q, Dock, navigation locale/externe de base. Suite : [VALIDATION.md](VALIDATION.md) (checklist manuelle restante), [DISTRIBUTION.md](DISTRIBUTION.md).
 
 Objectif : garder l’Angular servi par `viewer.py` (zéro fork UI), coquille Swift = cycle de vie serveur + conteneur web.
 
