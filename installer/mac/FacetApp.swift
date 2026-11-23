@@ -7,6 +7,10 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
     private var serverReady = false
     private var readinessPoll: DispatchWorkItem?
     private var lastReopenOpenAt: Date?
+    private var webViewController: FacetWebViewController?
+    private var uiMode = "browser"
+    private var facetBaseURL: URL?
+    private var launchFailed = false
 
     private func launcherEnvironment(appBundle: Bool) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
@@ -20,12 +24,11 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         return env
     }
 
-    /// launch-facet.sh status → 0 when le viewer conforme répond (health + identité).
-    private func runLauncherStatus() -> Int32 {
-        guard let script = scriptURL else { return 1 }
+    private func runLauncher(_ args: [String]) -> (status: Int32, stdout: String) {
+        guard let script = scriptURL else { return (1, "") }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/bash")
-        proc.arguments = [script.path, "status"]
+        proc.arguments = [script.path] + args
         proc.environment = launcherEnvironment(appBundle: false)
         let out = Pipe()
         proc.standardOutput = out
@@ -33,36 +36,111 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         do {
             try proc.run()
         } catch {
-            return 1
+            return (1, "")
         }
         proc.waitUntilExit()
-        return proc.terminationStatus
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        let text = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (proc.terminationStatus, text)
     }
 
-    private func startReadinessPolling() {
+    private func runLauncherStatus() -> Int32 { runLauncher(["status"]).status }
+
+    private func resolveFacetURL() -> URL? {
+        let (code, text) = runLauncher(["url"])
+        guard code == 0, let url = URL(string: text) else { return nil }
+        return url
+    }
+
+    private func resolveUIMode() -> String {
+        let (_, text) = runLauncher(["ui"])
+        return text.isEmpty ? "browser" : text
+    }
+
+    private func startReadinessPolling(onReady: @escaping () -> Void, onFailure: @escaping () -> Void) {
         readinessPoll?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            guard self.child?.isRunning == true else { return }
-            if self.runLauncherStatus() == 0 {
-                DispatchQueue.main.async {
-                    self.serverReady = true
-                }
+        var attempts = 0
+        let maxAttempts = 260
+
+        func poll() {
+            guard child?.isRunning == true else {
+                onFailure()
                 return
             }
-            let again = DispatchWorkItem { [weak self] in
-                self?.startReadinessPolling()
+            if runLauncherStatus() == 0 {
+                serverReady = true
+                onReady()
+                return
             }
-            self.readinessPoll = again
+            attempts += 1
+            if attempts >= maxAttempts {
+                launchFailed = true
+                onFailure()
+                return
+            }
+            let again = DispatchWorkItem { poll() }
+            readinessPoll = again
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.35, execute: again)
         }
-        readinessPoll = item
-        DispatchQueue.global(qos: .utility).async(execute: item)
+        poll()
+    }
+
+    private func startLauncherChild() {
+        guard let script = scriptURL else { return }
+        launchFailed = false
+        serverReady = false
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        proc.arguments = [script.path, "app"]
+        proc.environment = launcherEnvironment(appBundle: true)
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        child = proc
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(childExited),
+            name: Process.didTerminateNotification,
+            object: proc
+        )
+        do {
+            try proc.run()
+        } catch {
+            webViewController?.showError("Impossible de démarrer le lanceur Facet.")
+        }
+    }
+
+    private func beginServerWait() {
+        if uiMode == "webview" {
+            webViewController?.showWaiting("Démarrage de Facet…")
+        }
+        startReadinessPolling { [weak self] in
+            guard let self else { return }
+            guard let url = self.resolveFacetURL() else {
+                self.webViewController?.showError("URL Facet introuvable.")
+                return
+            }
+            self.facetBaseURL = url
+            if self.uiMode == "webview" {
+                self.webViewController?.loadGallery(url: url)
+            }
+        } onFailure: { [weak self] in
+            self?.webViewController?.showError(
+                "Le serveur ne répond pas (délai dépassé ou processus arrêté).\nConsultez logs/viewer.err.log dans votre dossier Facet."
+            )
+        }
+    }
+
+    private func retryLaunch() {
+        if child?.isRunning != true {
+            startLauncherChild()
+        }
+        beginServerWait()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        serverReady = false
         NSApp.setActivationPolicy(.regular)
+        NSApp.delegate = self
 
         guard let res = Bundle.main.resourceURL else {
             NSLog("Facet: missing Resources")
@@ -71,40 +149,32 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         }
         let script = res.appendingPathComponent("launch-facet.sh")
         guard FileManager.default.isExecutableFile(atPath: script.path) else {
-            NSLog("Facet: launch-facet.sh not executable at %@", script.path)
+            NSLog("Facet: launch-facet.sh not executable")
             NSApp.terminate(nil)
             return
         }
         scriptURL = script
+        uiMode = resolveUIMode()
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
-        proc.arguments = [script.path, "app"]
-        proc.environment = launcherEnvironment(appBundle: true)
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        child = proc
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(childExited),
-            name: Process.didTerminateNotification,
-            object: proc
-        )
-
-        do {
-            try proc.run()
-        } catch {
-            NSLog("Facet: failed to start launcher: %@", error.localizedDescription)
-            NSApp.terminate(nil)
-            return
+        if uiMode == "webview" {
+            let wvc = FacetWebViewController(scriptURL: script)
+            wvc.setRetryHandler { [weak self] in self?.retryLaunch() }
+            webViewController = wvc
         }
-        startReadinessPolling()
+
+        startLauncherChild()
+        beginServerWait()
     }
 
     @objc private func childExited(_ note: Notification) {
         readinessPoll?.cancel()
-        NSApp.terminate(nil)
+        if uiMode == "webview", !serverReady || launchFailed {
+            webViewController?.showError("Le serveur Facet s’est arrêté.")
+        } else if uiMode == "webview" {
+            webViewController?.showError("Le serveur Facet s’est arrêté. Fermez l’application avec Cmd+Q.")
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -129,26 +199,19 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard let script = scriptURL else { return false }
-        guard child?.isRunning == true else { return false }
-        guard serverReady else { return false }
-        if let last = lastReopenOpenAt, Date().timeIntervalSince(last) < 3 {
+        if uiMode == "webview" {
+            if serverReady, let url = facetBaseURL ?? resolveFacetURL() {
+                facetBaseURL = url
+                webViewController?.showAndFocus()
+            } else {
+                webViewController?.showWaiting("Démarrage de Facet…")
+            }
             return false
         }
+        guard serverReady, child?.isRunning == true else { return false }
+        if let last = lastReopenOpenAt, Date().timeIntervalSince(last) < 3 { return false }
         lastReopenOpenAt = Date()
-
-        let open = Process()
-        open.executableURL = URL(fileURLWithPath: "/bin/bash")
-        open.arguments = [script.path, "open"]
-        open.environment = launcherEnvironment(appBundle: false)
-        open.standardOutput = FileHandle.nullDevice
-        open.standardError = FileHandle.nullDevice
-        try? open.run()
+        _ = runLauncher(["open"])
         return false
     }
 }
-
-let app = NSApplication.shared
-let delegate = FacetAppDelegate()
-app.delegate = delegate
-_ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)

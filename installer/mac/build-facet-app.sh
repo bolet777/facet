@@ -27,8 +27,12 @@ QEOF
 chmod +x "$HOME/Applications/Quit Facet.command"
 
 if command -v swiftc >/dev/null 2>&1; then
-  swiftc -O -o "$MACOS/Facet" "$SCRIPT_DIR/FacetApp.swift" -framework AppKit
-  echo "Facet.app executable: Swift (Cmd+Q + réouverture Dock)"
+  swiftc -O -o "$MACOS/Facet" \
+    "$SCRIPT_DIR/FacetMain.swift" \
+    "$SCRIPT_DIR/FacetApp.swift" \
+    "$SCRIPT_DIR/FacetWebViewController.swift" \
+    -framework AppKit -framework WebKit
+  echo "Facet.app executable: Swift (WKWebView + lanceur)"
 else
   cat >"$MACOS/Facet" <<'EOF'
 #!/bin/bash

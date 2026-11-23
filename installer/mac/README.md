@@ -66,6 +66,34 @@ bash installer/mac/verify-launcher-library.sh 1000   # optionnel : contrôle *vo
 
 Réouverture Dock : `Facet.app` n’appelle `open` qu’après un `launch-facet.sh status` réussi (serveur prêt), pas après un délai fixe.
 
+## Interface (`FACET_UI`)
+
+| Valeur | Comportement |
+|--------|----------------|
+| `browser` (défaut) | Ouvre Safari/Chrome via `open` après démarrage |
+| `webview` | Fenêtre native **WKWebView** ; pas d’onglet navigateur au lancement |
+
+Dans votre `install.env` : `FACET_UI=webview`. Repli : `FACET_UI=browser`.
+
+**Session** : la fenêtre Facet utilise le magasin WebKit de l’application (`WKWebsiteDataStore.default()`). Les identifiants sont **séparés** de Safari/Chrome : se connecter dans l’app ne connecte pas le navigateur, et inversement.
+
+Fermer la fenêtre (❌) **masque** la fenêtre ; le serveur reste actif. **Cmd+Q** arrête le serveur (politique existante).
+
+```bash
+bash installer/mac/verify-launcher-webview.sh
+```
+
+### Téléchargements / fichiers (webview)
+
+| Usage Facet | Mécanisme | État webview |
+|-------------|-----------|----------------|
+| Exports / images sélection | `fetch` + blob + lien `download` (JS) | **OK** (natif WebKit) |
+| Manifeste Lightroom, CSV stats | idem | **OK** |
+| Import JSON Lightroom | `<input type="file">` | **OK** via `NSOpenPanel` |
+| Liens maps / docs / `_blank` | navigation externe | **OK** → navigateur système |
+| Scan par dossier (UI scan) | chemins config API, pas file picker web | inchangé |
+| Navigation `routerLink` `_blank` | même origine | **OK** dans la webview |
+
 ## Fichiers
 
 | Fichier | Rôle |

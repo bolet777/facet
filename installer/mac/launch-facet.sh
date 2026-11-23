@@ -43,7 +43,15 @@ _facet_wait_ready() {
   return 1
 }
 
+_facet_uses_browser_ui() {
+  [[ "${FACET_UI:-browser}" == "browser" ]]
+}
+
 _facet_open_browser() {
+  if ! _facet_uses_browser_ui; then
+    _facet_log "open browser skipped (FACET_UI=${FACET_UI:-browser})"
+    return 0
+  fi
   if [[ -n "${FACET_LAUNCHER_NO_OPEN:-}" ]]; then
     _facet_log "open browser skipped (FACET_LAUNCHER_NO_OPEN)"
     return 0
@@ -80,8 +88,13 @@ _facet_prereq() {
 
 _facet_reuse_ui() {
   if [[ "${FACET_APP_BUNDLE:-}" == 1 ]] && command -v osascript >/dev/null 2>&1; then
-    local choice
-    choice="$(osascript -e 'button returned of (display alert "Facet est déjà actif" message "Ouvrir la galerie dans le navigateur, ou arrêter ce serveur Facet ?" buttons {"Ouvrir", "Quitter Facet"} default button "Ouvrir" cancel button "Quitter Facet")' 2>/dev/null || echo "Ouvrir")"
+    local choice msg
+    if _facet_uses_browser_ui; then
+      msg="Ouvrir la galerie dans le navigateur, ou arrêter ce serveur Facet ?"
+    else
+      msg="Afficher la fenêtre Facet, ou arrêter ce serveur ?"
+    fi
+    choice="$(osascript -e "button returned of (display alert \"Facet est déjà actif\" message \"${msg}\" buttons {\"Ouvrir\", \"Quitter Facet\"} default button \"Ouvrir\" cancel button \"Quitter Facet\")" 2>/dev/null || echo "Ouvrir")"
     if [[ "$choice" == "Quitter Facet" ]]; then
       if _facet_stop_managed; then
         _facet_notify "Facet" "Serveur arrêté."
@@ -159,8 +172,10 @@ _facet_start_foreground_app() {
   _facet_write_launch_state "$vpid"
 
   if _facet_wait_ready; then
-    if [[ "${FACET_APP_OPEN_ON_START:-1}" == 1 ]]; then
+    if [[ "${FACET_APP_OPEN_ON_START:-1}" == 1 ]] && _facet_uses_browser_ui; then
       _facet_open_browser
+    else
+      _facet_log "ready: webview (no browser)"
     fi
   else
     _facet_notify "Facet" "Le serveur ne répond pas. Logs : $FACET_LOG_DIR"
@@ -227,8 +242,12 @@ case "$MODE" in
     ;;
   open)
     if _facet_serving; then
-      _facet_open_browser
-      _facet_log "open: UI only (no adoption)"
+      if _facet_uses_browser_ui; then
+        _facet_open_browser
+        _facet_log "open: browser"
+      else
+        _facet_log "open: webview (no browser)"
+      fi
       exit 0
     fi
     _facet_notify "Facet" "Aucune instance Facet sur $FACET_URL"
@@ -240,9 +259,15 @@ case "$MODE" in
   status)
     _facet_cmd_status
     ;;
+  url)
+    echo "$FACET_URL"
+    ;;
+  ui)
+    echo "${FACET_UI:-browser}"
+    ;;
   -h|--help)
     cat <<EOF
-Usage: launch-facet.sh [run|app|open|stop|status]
+Usage: launch-facet.sh [run|app|open|stop|status|url|ui]
 
   run / app — sérialisés par facet-start.lock.d (mkdir)
   status / open — lecture seule (pas d'adoption automatique)
