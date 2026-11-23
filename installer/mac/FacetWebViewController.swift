@@ -20,6 +20,8 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     private var batchProgressBar: NSProgressIndicator?
     private var batchStatusLabel: NSTextField?
     private var batchCancelTarget: BlockTarget?
+    private var batchProgressStyle: FacetBatchProgressStyle = FacetBatchProgressStyle.fromEnvironment()
+    private var savedWindowTitle: String?
     private enum Phase { case loading, error, gallery }
     private var phase: Phase = .loading
     /// True après le premier chargement réussi de l’UI (SPA) : les erreurs blob/iframe ne doivent pas remplacer la galerie.
@@ -439,41 +441,64 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
 
 extension FacetWebViewController: FacetBatchProgressHosting {
     func showBatchProgress(total: Int, onCancel: @escaping () -> Void) {
-        FacetBatchDiag.mark(.progressShow, "total=\(total)")
-        loadingStack.isHidden = true
-        errorStack.isHidden = true
-        overlayView.isHidden = false
-        overlayView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.32).cgColor
-        webView.isHidden = false
-        let stack = ensureBatchProgressStack()
-        stack.isHidden = false
-        batchProgressBar?.maxValue = Double(total)
-        batchProgressBar?.doubleValue = 0
-        batchStatusLabel?.stringValue = "0 sur \(total)"
-        let cancel = NSButton(title: "Annuler", target: nil, action: nil)
-        cancel.bezelStyle = .rounded
-        let holder = BlockTarget { onCancel() }
-        batchCancelTarget = holder
-        cancel.target = holder
-        cancel.action = #selector(BlockTarget.invoke)
-        while stack.arrangedSubviews.count > 3 {
-            stack.arrangedSubviews.last.map { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        FacetBatchDiag.mark(.progressShow, "style=\(batchProgressStyle.rawValue) total=\(total)")
+        switch batchProgressStyle {
+        case .none:
+            break
+        case .windowTitle:
+            savedWindowTitle = window?.title
+            window?.title = "Téléchargement — 0 sur \(total)"
+        case .overlay:
+            loadingStack.isHidden = true
+            errorStack.isHidden = true
+            overlayView.isHidden = false
+            overlayView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.32).cgColor
+            webView.isHidden = false
+            let stack = ensureBatchProgressStack()
+            stack.isHidden = false
+            batchProgressBar?.maxValue = Double(total)
+            batchProgressBar?.doubleValue = 0
+            batchStatusLabel?.stringValue = "0 sur \(total)"
+            let cancel = NSButton(title: "Annuler", target: nil, action: nil)
+            cancel.bezelStyle = .rounded
+            let holder = BlockTarget { onCancel() }
+            batchCancelTarget = holder
+            cancel.target = holder
+            cancel.action = #selector(BlockTarget.invoke)
+            while stack.arrangedSubviews.count > 3 {
+                stack.arrangedSubviews.last.map { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
+            }
+            stack.addArrangedSubview(cancel)
         }
-        stack.addArrangedSubview(cancel)
     }
 
     func updateBatchProgress(done: Int, total: Int, filename: String) {
-        batchProgressBar?.doubleValue = Double(done)
-        batchStatusLabel?.stringValue = "\(done) sur \(total) — \(filename)"
+        switch batchProgressStyle {
+        case .none:
+            break
+        case .windowTitle:
+            window?.title = "Téléchargement — \(done) sur \(total) — \(filename)"
+        case .overlay:
+            batchProgressBar?.doubleValue = Double(done)
+            batchStatusLabel?.stringValue = "\(done) sur \(total) — \(filename)"
+        }
     }
 
     func hideBatchProgress() {
         FacetBatchDiag.mark(.progressHide)
-        batchProgressStack?.isHidden = true
-        batchCancelTarget = nil
-        if phase == .gallery {
-            overlayView.isHidden = true
-            overlayView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        switch batchProgressStyle {
+        case .none:
+            break
+        case .windowTitle:
+            if let savedWindowTitle { window?.title = savedWindowTitle }
+            savedWindowTitle = nil
+        case .overlay:
+            batchProgressStack?.isHidden = true
+            batchCancelTarget = nil
+            if phase == .gallery {
+                overlayView.isHidden = true
+                overlayView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            }
         }
     }
 }
@@ -482,7 +507,7 @@ extension FacetWebViewController: FacetBatchProgressHosting {
 final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
     private let batchLock = NSLock()
     fileprivate var batchDirectory: URL?
-    fileprivate var batchItemContinuation: CheckedContinuation<Result<URL, Error>, Never>?
+    fileprivate var batchItemCompletion: ((Result<URL, Error>) -> Void)?
     fileprivate var pendingBatchDestination: URL?
     fileprivate var batchInFlight = false
 
@@ -499,26 +524,23 @@ final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
         }
     }
 
-    func waitForBatchDownloadItem() async -> Result<URL, Error> {
-        await withCheckedContinuation { cont in
-            batchLock.withLock {
-                if batchItemContinuation != nil {
-                    finishBatchWaitLocked(.failure(BatchItemWaitError.cancelled))
-                }
-                batchItemContinuation = cont
+    func waitForBatchItem(_ completion: @escaping (Result<URL, Error>) -> Void) {
+        batchLock.withLock {
+            if batchItemCompletion != nil {
+                finishBatchWaitLocked(.failure(BatchItemWaitError.cancelled))
             }
+            batchItemCompletion = completion
         }
     }
 
     private func finishBatchWaitLocked(_ result: Result<URL, Error>) {
-        let resume = batchItemContinuation
-        batchItemContinuation = nil
-        guard let resume else { return }
-        let deliver = { resume.resume(returning: result) }
+        let callback = batchItemCompletion
+        batchItemCompletion = nil
+        guard let callback else { return }
         if Thread.isMainThread {
-            deliver()
+            callback(result)
         } else {
-            DispatchQueue.main.async(execute: deliver)
+            DispatchQueue.main.async { callback(result) }
         }
     }
 

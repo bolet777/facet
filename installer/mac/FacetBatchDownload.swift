@@ -1,8 +1,5 @@
 import AppKit
 import WebKit
-import os.log
-
-private let facetBatchLog = OSLog(subsystem: "ca.bolet777.facet.viewer", category: "BatchDownload")
 
 enum FacetBatchFileNaming {
     static func uniqueURL(directory: URL, filename: String) -> URL {
@@ -40,13 +37,17 @@ enum BatchItemWaitError: LocalizedError {
     }
 }
 
-/// Téléchargements groupés : WKDownload via iframe (même auth que l’unitaire). Progression via l’overlay Facet.
+/// Lot : iframes + WKDownload, boucle **main queue / callbacks** (pas async/await).
 final class FacetBatchDownloadCoordinator {
     private weak var webView: WKWebView?
     private weak var window: NSWindow?
     private weak var progressHost: (any FacetBatchProgressHosting)?
     private let downloadHandler: FacetDownloadHandler
     private var cancelled = false
+    private var runSaved = 0
+    private var runFailures: [(name: String, reason: String)] = []
+    private var runItems: [(url: URL, filename: String)] = []
+    private var runDirectory: URL?
     private let onComplete: (() -> Void)?
 
     init(
@@ -74,36 +75,35 @@ final class FacetBatchDownloadCoordinator {
             releaseCoordinator()
             return
         }
-        let allowed = items.filter { FacetBatchDownloadCoordinator.sameOrigin($0.url, base: base) }
+        let allowed = items.filter { Self.sameOrigin($0.url, base: base) }
         guard allowed.count == items.count, !allowed.isEmpty else {
             showTerminalAlert(title: "Téléchargement impossible", message: "URL non autorisée.")
             releaseCoordinator()
             return
         }
-        FacetBatchDiag.mark(.dirPrompt)
-        promptDirectory(count: allowed.count) { [weak self] directory in
+        resolveBatchDirectory(count: allowed.count) { [weak self] directory in
+            guard let self else { return }
             if let directory {
                 FacetBatchDiag.mark(.dirChosen, directory.path)
-                self?.runOnMain(items: allowed, directory: directory)
+                // Laisser AppKit finir la feuille open/save (voucher openAndSave) avant iframe + WKDownload.
+                DispatchQueue.main.async {
+                    self.runOnMain(items: allowed, directory: directory)
+                }
             } else {
                 FacetBatchDiag.mark(.dirCancelled)
-                self?.releaseCoordinator()
+                self.releaseCoordinator()
             }
         }
     }
 
-    private func releaseCoordinator() {
-        FacetBatchDiag.mark(.coordinatorDone)
-        onComplete?()
-    }
-
-    private func runOnMain(items: [(url: URL, filename: String)], directory: URL) {
-        Task { @MainActor in
-            await self.run(items: items, directory: directory)
+    private func resolveBatchDirectory(count: Int, completion: @escaping (URL?) -> Void) {
+        if let path = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_DIR"]?.trimmingCharacters(in: .whitespaces),
+           !path.isEmpty {
+            FacetBatchDiag.mark(.dirAuto, path)
+            completion(URL(fileURLWithPath: path, isDirectory: true))
+            return
         }
-    }
-
-    private func promptDirectory(count: Int, completion: @escaping (URL?) -> Void) {
+        FacetBatchDiag.mark(.dirPrompt)
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -116,102 +116,141 @@ final class FacetBatchDownloadCoordinator {
             panel.directoryURL = downloads
         }
         let presenter = window ?? webView?.window ?? NSApp.mainWindow
-        DispatchQueue.main.async {
-            if let presenter {
-                panel.beginSheetModal(for: presenter) { response in
-                    completion(response == .OK ? panel.url : nil)
-                }
-            } else {
-                panel.begin { response in
-                    completion(response == .OK ? panel.url : nil)
-                }
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            DispatchQueue.main.async {
+                completion(response == .OK ? panel.url : nil)
             }
+        }
+        if let presenter {
+            panel.beginSheetModal(for: presenter, completionHandler: finish)
+        } else {
+            finish(panel.runModal())
         }
     }
 
-    @MainActor
-    private func run(items: [(url: URL, filename: String)], directory: URL) async {
+    private func releaseCoordinator() {
+        FacetBatchDiag.mark(.coordinatorDone)
+        onComplete?()
+    }
+
+    private func runOnMain(items: [(url: URL, filename: String)], directory: URL) {
+        assert(Thread.isMainThread)
         cancelled = false
         FacetBatchDiag.mark(.batchModeOn, directory.path)
         downloadHandler.startBatchMode(directory: directory)
         progressHost?.showBatchProgress(total: items.count) { [weak self] in
             self?.userCancelledBatch()
         }
-        defer {
-            FacetBatchDiag.mark(.batchModeOff)
-            downloadHandler.endBatchMode()
-            progressHost?.hideBatchProgress()
-        }
-        guard let webView = webView else {
-            releaseCoordinator()
+        runSaved = 0
+        runFailures = []
+        runItems = items
+        runDirectory = directory
+        processItem(at: 0)
+    }
+
+    private func processItem(at index: Int) {
+        assert(Thread.isMainThread)
+        let items = runItems
+        let directory = runDirectory
+        if cancelled || index >= items.count || directory == nil {
+            tearDownAndSummarize()
             return
         }
-        var saved = 0
-        var failures: [(name: String, reason: String)] = []
-        for (index, item) in items.enumerated() {
-            if cancelled { break }
-            let label = item.filename
-            FacetBatchDiag.mark(.itemBegin, label)
-            progressHost?.updateBatchProgress(done: index, total: items.count, filename: label)
-            let result = await triggerIframeDownload(webView: webView, url: item.url, label: label)
-            switch result {
-            case .success(let fileURL):
-                if validateSavedFile(at: fileURL) {
-                    saved += 1
-                    FacetBatchDiag.mark(.itemDone, "ok \(label)")
-                } else {
-                    failures.append((label, BatchItemWaitError.empty.errorDescription ?? "vide"))
-                    FacetBatchDiag.mark(.itemDone, "empty \(label)")
-                }
-            case .failure(let err):
-                let reason = (err as? LocalizedError)?.errorDescription ?? err.localizedDescription
-                failures.append((label, reason))
-                FacetBatchDiag.mark(.itemDone, "fail \(label) \(reason)")
-            }
-            progressHost?.updateBatchProgress(done: index + 1, total: items.count, filename: label)
+        guard let webView = webView, let directory else {
+            tearDownAndSummarize()
+            return
         }
+        let item = items[index]
+        let label = item.filename
+        FacetBatchDiag.mark(.itemBegin, label)
+        progressHost?.updateBatchProgress(done: index, total: items.count, filename: label)
+        let jsonLiteral: String
+        do {
+            let encoded = try JSONEncoder().encode(item.url.absoluteString)
+            guard let lit = String(data: encoded, encoding: .utf8) else {
+                runFailures.append((label, BatchItemWaitError.empty.errorDescription ?? "vide"))
+                processItem(at: index + 1)
+                return
+            }
+            jsonLiteral = lit
+        } catch {
+            runFailures.append((label, error.localizedDescription))
+            processItem(at: index + 1)
+            return
+        }
+        let js = "window.__facetMacBatchFrame(\(jsonLiteral));"
+        FacetBatchDiag.mark(.iframeJS, label)
+        webView.evaluateJavaScript(js) { [weak self] _, jsError in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                if let jsError {
+                    self.runFailures.append((label, jsError.localizedDescription))
+                    FacetBatchDiag.mark(.itemDone, "js \(label)")
+                    self.processItem(at: index + 1)
+                    return
+                }
+                FacetBatchDiag.mark(.waitDownload, label)
+                self.downloadHandler.waitForBatchItem { result in
+                    DispatchQueue.main.async {
+                        switch result {
+                        case .success(let fileURL):
+                            if self.validateSavedFile(at: fileURL) {
+                                self.runSaved += 1
+                                FacetBatchDiag.mark(.itemDone, "ok \(label)")
+                            } else {
+                                self.runFailures.append((label, BatchItemWaitError.empty.errorDescription ?? "vide"))
+                                FacetBatchDiag.mark(.itemDone, "empty \(label)")
+                            }
+                        case .failure(let err):
+                            let reason = (err as? LocalizedError)?.errorDescription ?? err.localizedDescription
+                            self.runFailures.append((label, reason))
+                            FacetBatchDiag.mark(.itemDone, "fail \(label)")
+                        }
+                        self.progressHost?.updateBatchProgress(
+                            done: index + 1,
+                            total: items.count,
+                            filename: label
+                        )
+                        self.processItem(at: index + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func tearDownAndSummarize() {
+        let items = runItems
+        let directory = runDirectory
+        FacetBatchDiag.mark(.batchModeOff)
+        downloadHandler.endBatchMode()
+        progressHost?.hideBatchProgress()
         let wasCancelled = cancelled
-        let destPath = directory.path
-        let failureLines = failures.map { "• \($0.name) : \($0.reason)" }.joined(separator: "\n")
+        let failureLines = runFailures.map { "• \($0.name) : \($0.reason)" }.joined(separator: "\n")
         releaseCoordinator()
-        FacetBatchDiag.mark(.summary, "saved=\(saved) failed=\(failures.count)")
+        FacetBatchDiag.mark(.summary, "saved=\(runSaved) failed=\(runFailures.count)")
+        guard let directory else { return }
+        let summary = Self.summaryBody(
+            saved: runSaved,
+            failed: runFailures.count,
+            total: items.count,
+            destPath: directory.path,
+            failures: failureLines,
+            cancelled: wasCancelled
+        )
+        if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
+            fputs("[FacetBatch] REPRO_SUMMARY \(summary)\n", stderr)
+            return
+        }
         showTerminalAlert(
             title: wasCancelled ? "Téléchargement annulé" : "Téléchargement terminé",
-            message: Self.summaryBody(
-                saved: saved,
-                failed: failures.count,
-                total: items.count,
-                destPath: destPath,
-                failures: failureLines,
-                cancelled: wasCancelled
-            )
+            message: summary
         )
     }
 
-    @MainActor
     private func userCancelledBatch() {
         FacetBatchDiag.mark(.itemDone, "user cancel")
         cancelled = true
         downloadHandler.endBatchMode()
-    }
-
-    @MainActor
-    private func triggerIframeDownload(webView: WKWebView, url: URL, label: String) async -> Result<URL, Error> {
-        guard !cancelled else { return .failure(BatchItemWaitError.cancelled) }
-        guard let json = try? JSONSerialization.data(withJSONObject: url.absoluteString),
-              let jsonLiteral = String(data: json, encoding: .utf8) else {
-            return .failure(BatchItemWaitError.empty)
-        }
-        let js = "window.__facetMacBatchFrame(\(jsonLiteral));"
-        FacetBatchDiag.mark(.iframeJS, label)
-        do {
-            _ = try await webView.evaluateJavaScript(js)
-        } catch {
-            os_log("iframe js fail %{public}@ %{public}@", log: facetBatchLog, type: .error, label, error.localizedDescription)
-            return .failure(error)
-        }
-        FacetBatchDiag.mark(.waitDownload, label)
-        return await downloadHandler.waitForBatchDownloadItem()
     }
 
     private func validateSavedFile(at url: URL) -> Bool {

@@ -220,6 +220,16 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
             wvc.showWaiting("Démarrage de Facet…")
         }
 
+        if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
+            let port = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_PORT"] ?? "18765"
+            guard let url = URL(string: "http://127.0.0.1:\(port)/") else {
+                webViewController?.showError("FACET_BATCH_REPRO : port invalide")
+                return
+            }
+            webViewController?.loadGallery(url: url)
+            return
+        }
+
         startLauncherChild()
         beginServerWait()
     }

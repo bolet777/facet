@@ -7,6 +7,7 @@ enum FacetBatchPhase: String {
     case parseOK
     case parseFail
     case dirPrompt
+    case dirAuto
     case dirChosen
     case dirCancelled
     case coordinatorRun
@@ -25,6 +26,17 @@ enum FacetBatchPhase: String {
     case coordinatorDone
 }
 
+enum FacetBatchProgressStyle: String {
+    case none
+    case windowTitle
+    case overlay
+
+    static func fromEnvironment() -> FacetBatchProgressStyle {
+        let raw = ProcessInfo.processInfo.environment["FACET_BATCH_PROGRESS"] ?? "windowTitle"
+        return FacetBatchProgressStyle(rawValue: raw) ?? .windowTitle
+    }
+}
+
 enum FacetBatchDiag {
     private static let log = OSLog(subsystem: "ca.bolet777.facet.viewer", category: "BatchDownload")
 
@@ -40,8 +52,7 @@ enum FacetBatchDiag {
     }
 }
 
-/// Progression lot : hôte unique (sibling overlay), pas de NSVisualEffectView au-dessus du WKWebView.
-@MainActor
+/// Progression lot — pas de @MainActor (évite les contrôles d’exécuteur Swift pendant les commits WebKit).
 protocol FacetBatchProgressHosting: AnyObject {
     func showBatchProgress(total: Int, onCancel: @escaping () -> Void)
     func updateBatchProgress(done: Int, total: Int, filename: String)

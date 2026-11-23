@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Facet batch repro</title>
+</head>
+<body>
+  <h1>Repro téléchargement groupé</h1>
+  <p id="status">Initialisation…</p>
+  <script>
+    const origin = window.location.origin;
+    const items = [
+      { url: origin + '/api/download?path=photo-a.jpg', filename: 'photo-a.jpg' },
+      { url: origin + '/api/download?path=photo-b.jpg', filename: 'photo-b.jpg' },
+      { url: origin + '/api/download?path=photo-c.jpg', filename: 'photo-c.jpg' },
+    ];
+    function setStatus(t) { document.getElementById('status').textContent = t; }
+    function fireBatch() {
+      const bridge = window.webkit?.messageHandlers?.facetBatchDownload;
+      if (!bridge) {
+        setStatus('facetBatchDownload absent (pas Facet.app WKWebView)');
+        return;
+      }
+      setStatus('postMessage lot…');
+      bridge.postMessage({ items });
+    }
+    if (window.__FACET_MAC_WEBVIEW__) {
+      setStatus('WKWebView Facet — lancement auto dans 800 ms');
+      setTimeout(fireBatch, 800);
+    } else {
+      setStatus('Ouvrez cette URL dans Facet.app (FACET_BATCH_REPRO=1)');
+    }
+  </script>
+</body>
+</html>
