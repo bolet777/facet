@@ -26,7 +26,7 @@ interface Capsule {
   title_key: string;
   title_params: Record<string, string>;
   subtitle: string;
-  cover_photo_path: string;
+  cover_photo_path?: string | null;
   preview_revision?: string | null;
   photo_count: number;
   icon: string;
@@ -100,8 +100,8 @@ interface CapsulesResponse {
           tabindex="0"
           [attr.aria-label]="capsule.title"
           (click)="playCapsule(capsule)"
-          (keydown.enter)="playCapsule(capsule)"
-          (keydown.space)="playCapsule(capsule); $event.preventDefault()"
+          (keydown.enter)="onCardKeydown($event, capsule)"
+          (keydown.space)="onCardKeydown($event, capsule, true)"
         >
           @if (capsule.cover_photo_path) {
             <div class="relative w-full aspect-[4/3] overflow-hidden">
@@ -242,6 +242,8 @@ export class CapsulesComponent implements OnDestroy {
   private readonly perPage = 24;
   private transitionTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  private capsuleRequest = 0;
+  private photoRequest = 0;
 
   constructor() {
     this.pageHelp.setDescription(I18N.capsules.intro);
@@ -258,8 +260,29 @@ export class CapsulesComponent implements OnDestroy {
       untracked(() => {
         if (this.capsules().length > 0) {
           this.currentPage = 1;
-          this.loadCapsules(true);
+          this.loadCapsules(true, true);
         }
+      });
+    });
+    // A date-range change re-fetches the grid (the regenerate button already
+    // did) and drops the per-capsule shuffle/resume caches, whose photos were
+    // captured under the old dates — replaying them would show the old range.
+    let previousFrom = this.capsuleFilters.dateFrom();
+    let previousTo = this.capsuleFilters.dateTo();
+    effect(() => {
+      const from = this.capsuleFilters.dateFrom();
+      const to = this.capsuleFilters.dateTo();
+      // afterNextRender owns the first load, including a preset date range.
+      if (from === previousFrom && to === previousTo) return;
+      // A date input commits on every typed year digit (0002, 0020, 0202,
+      // 2025): skip the partial years rather than generate capsules for each.
+      if ((from && from < '1000') || (to && to < '1000')) return;
+      previousFrom = from;
+      previousTo = to;
+      untracked(() => {
+        this.currentPage = 1;
+        this.invalidatePlayback();
+        this.loadCapsules(false, true);
       });
     });
   }
@@ -273,25 +296,29 @@ export class CapsulesComponent implements OnDestroy {
     this.clearTransitionTimer();
   }
 
-  private async loadCapsules(refresh = false): Promise<void> {
-    if (this.loading()) return;
+  private async loadCapsules(refresh = false, replace = false): Promise<void> {
+    if (this.destroyed || (this.loading() && !replace)) return;
+    const request = ++this.capsuleRequest;
     const page = this.currentPage;
     this.loading.set(true);
-    if (refresh) this.capsuleFilters.refreshing.set(true);
+    this.capsuleFilters.refreshing.set(refresh);
     try {
       const res = await firstValueFrom(
         this.api.get<CapsulesResponse>('/capsules', {
-          page: this.currentPage,
+          page,
           per_page: this.perPage,
           date_from: this.capsuleFilters.dateFrom(),
           date_to: this.capsuleFilters.dateTo(),
           ...(refresh ? { refresh: true } : {}),
         }),
       );
+      if (this.destroyed || request !== this.capsuleRequest) return;
       const resolved = res.capsules.map(c => this.resolveParams(c));
       // Compare the page this response is FOR, not the current field: a slow
       // page-2 answer landing after a regenerate must not replace the grid.
       if (page === 1) {
+        // Regeneration may change the photos behind the same capsule ID.
+        if (refresh) this.invalidatePlayback();
         this.capsules.set(resolved);
         this.loadError.set(false);
       } else {
@@ -300,6 +327,7 @@ export class CapsulesComponent implements OnDestroy {
       this.hasMore.set(res.has_more);
       this.total.set(res.total);
     } catch {
+      if (this.destroyed || request !== this.capsuleRequest) return;
       if (page > 1) {
         // Roll the page back: loadMore already incremented it, and a failed
         // append must be refetched, not skipped. The grid still holds earlier
@@ -314,8 +342,10 @@ export class CapsulesComponent implements OnDestroy {
         this.loadError.set(true);
       }
     } finally {
-      this.loading.set(false);
-      this.capsuleFilters.refreshing.set(false);
+      if (!this.destroyed && request === this.capsuleRequest) {
+        this.loading.set(false);
+        this.capsuleFilters.refreshing.set(false);
+      }
     }
   }
 
@@ -323,6 +353,13 @@ export class CapsulesComponent implements OnDestroy {
     if (this.loading() || !this.hasMore()) return;
     this.currentPage++;
     this.loadCapsules();
+  }
+
+  protected onCardKeydown(event: Event, capsule: Capsule, preventScroll = false): void {
+    // A nested Save as album button handles keyboard activation natively.
+    if (event.target !== event.currentTarget) return;
+    if (preventScroll) event.preventDefault();
+    void this.playCapsule(capsule);
   }
 
   protected async playCapsule(capsule: Capsule): Promise<void> {
@@ -338,6 +375,7 @@ export class CapsulesComponent implements OnDestroy {
   }
 
   private async loadAndStartCapsule(capsule: Capsule): Promise<void> {
+    const request = ++this.photoRequest;
     this.currentPlayingCapsuleId = capsule.id;
     this.currentTransition.set(this.typeTransitions[capsule.type] || 'crossfade');
     this.slideshowLoading.set(true);
@@ -359,7 +397,7 @@ export class CapsulesComponent implements OnDestroy {
           date_to: this.capsuleFilters.dateTo(),
         }),
       );
-      if (this.destroyed) return;
+      if (this.destroyed || request !== this.photoRequest) return;
 
       // Shuffle photos for playback variety
       const shuffled = normalisePhotoFlagsAll(res.photos);
@@ -368,10 +406,11 @@ export class CapsulesComponent implements OnDestroy {
       this.slideshowStartIndex.set(0);
       this.slideshowPhotos.set(shuffled);
     } catch {
+      if (this.destroyed || request !== this.photoRequest) return;
       this.slideshowActive.set(false);
       this.snackBar.open(this.i18n.t(I18N.capsules.load_error), '', { duration: 3000 });
     } finally {
-      this.slideshowLoading.set(false);
+      if (!this.destroyed && request === this.photoRequest) this.slideshowLoading.set(false);
     }
   }
 
@@ -408,8 +447,17 @@ export class CapsulesComponent implements OnDestroy {
     }
   }
 
+  private invalidatePlayback(): void {
+    this.closeSlideshow();
+    this.currentPlayingCapsuleId = '';
+    this.capsuleShuffledPhotos.clear();
+    this.capsuleResumeIndex.clear();
+  }
+
   protected closeSlideshow(): void {
+    this.photoRequest++;
     this.slideshowActive.set(false);
+    this.slideshowLoading.set(false);
     this.slideshowPhotos.set([]);
     this.transitionVisible.set(false);
     this.clearTransitionTimer();
@@ -421,6 +469,7 @@ export class CapsulesComponent implements OnDestroy {
   }
 
   private async chainNextCapsule(): Promise<void> {
+    const request = this.photoRequest;
     this.currentCapsuleIndex++;
     if (this.currentCapsuleIndex >= this.shuffledOrder.length) {
       // All capsules played — stop instead of looping
@@ -439,7 +488,7 @@ export class CapsulesComponent implements OnDestroy {
       this.transitionTimer = setTimeout(resolve, 2000);
     });
 
-    if (this.destroyed) return;
+    if (this.destroyed || request !== this.photoRequest) return;
 
     this.transitionVisible.set(false);
     this.nextCapsulePreview.set(null);

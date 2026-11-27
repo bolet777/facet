@@ -228,7 +228,7 @@ O botão de ordenação no cabeçalho (e na barra de ferramentas móvel) mostra 
 
 As velocidades do obturador são ordenadas pela duração, então `1/250` e `0.004` são iguais. Valores ausentes ou inválidos aparecem por último em ambas as direções.
 
-**Data de adição** ordena pelo momento em que o Facet fez a varredura de uma foto pela primeira vez, então uma importação nova aparece primeiro na ordem decrescente, qualquer que seja sua data de captura. Uma nova varredura, mesmo com `--force`, a mantém. Uma foto que você mesmo moveu volta como uma foto nova, a menos que você execute [`--relink-photos`](RELINK.md). As fotos que já estavam na biblioteca na atualização não têm data até que uma varredura as reescreva (elas então recebem o horário da varredura anterior) e aparecem por último em ambas as direções. Links de álbuns compartilhados não mostram essa data nem permitem ordenar por ela.
+**Data de adição** ordena pelo momento em que o Facet fez a varredura de uma foto pela primeira vez, então uma importação nova aparece primeiro na ordem decrescente, qualquer que seja sua data de captura. Uma nova varredura, mesmo com `--force`, a mantém. Uma foto que você mesmo moveu volta como uma foto nova, a menos que você execute [`--relink-photos`](RELINK.md). As fotos que já estavam na biblioteca na atualização não têm data até que uma varredura as reescreva (elas então recebem o horário da varredura anterior) e aparecem por último em ambas as direções. Enquanto nenhuma foto tiver data, a opção não aparece no menu de ordenação. Dentro de um álbum ela se chama **Data de adição à biblioteca**, porque não é o momento em que a foto entrou no álbum. Links de álbuns compartilhados não mostram essa data nem permitem ordenar por ela.
 
 Colunas ordenáveis por grupo (de `viewer.sort_options`):
 
@@ -382,6 +382,8 @@ As pré-visualizações em lote fixam os caminhos de destino antes de Aplicar, i
 A avaliação oferece Definir ou Limpar. As etiquetas manuais oferecem Adicionar, Remover, Substituir e Limpar; os campos não relacionados e as etiquetas de IA mantêm-se. Substituir/Limpar não pode ser repetido às cegas após uma resposta incerta: primeiro recarregue e inspecione o resultado. As alterações de acesso ou de conta impedem novos blocos. O início da navegação também impede novos blocos de etiquetas manuais. Um pedido já enviado pode ainda ser concluído.
 
 A inspeção pertence à foto apresentada, independentemente do lote selecionado. As avaliações de IA, as estrelas pessoais, Manter/Rejeitar e a melhor foto sugerida de um grupo são conceitos separados. As medições em falta indicam Indisponível; zero é uma medição válida. Os rótulos de versão indicam a imagem descodificada e as dimensões, com estados de carregamento, falha e Repetir. A ampliação e a lupa inspecionam píxeis apresentados, não dados do sensor RAW. A origem do histograma distingue imagens renderizadas guardadas de estimativas de miniaturas. Os recortes guardados de rostos/sujeitos podem ajudar na inspeção manual; se a correspondência estiver indisponível ou for ambígua, o enquadramento manual continua disponível. Ligar movimentos não alinha sujeitos.
+
+Em **Menu do usuário → Visualização**, desative **Mostrar informações sobre a origem da imagem** para ocultar o nome da origem e as dimensões em píxeis na página da fotografia. O zoom e o ajuste continuam disponíveis como controlos flutuantes no canto inferior direito, sem uma linha separada sob a imagem. Os estados de carregamento, os erros e a opção de tentar novamente continuam visíveis. Esta preferência está ativa por predefinição e é guardada neste navegador.
 
 Na página da foto aberta, o painel de inspeção começa pelos controlos de revisão, sem título nem linha por cima: Manter/Indeciso/Rejeitar e depois as estrelas de classificação com o botão de favorito na mesma linha. Os três segmentos de decisão têm rótulos visíveis e indicam o estado atual. Sob a imagem estão **−**, **Ajustar** e **+**; Ajustar também termina um deslocamento ativo. Anterior/Seguinte percorre a coleção atual da galeria e carrega outra página quando necessário, incluindo a partir da capa de uma pilha. No telefone, o nome do ficheiro pode ocupar várias linhas e os ajustes dos quadros de rostos estão em **Mais**.
 
@@ -600,7 +602,7 @@ Salvar, editar ou remover um rosto manual atualiza as caixas e as pessoas da fot
 
 A configuração antiga `viewer.performance.face_cache_size` é ignorada e pode ser removida.
 
-**Objetos.** O mesmo editor pode marcar um objeto em vez disso: escolha **Objeto**, desenhe o retângulo, escreva uma etiqueta (por exemplo «bolo de aniversário») e guarde. Os objetos aparecem como retângulos azuis com etiqueta na foto, a pesquisa da galeria encontra-os pela etiqueta e os assistentes podem lê-los (`GET /api/photo/objects`, ou o campo `objects` da ferramenta `get_photo`) para saber a que zona se refere. As marcas são sempre desenhadas por si, nunca detetadas automaticamente: indicam a um assistente onde atuar, por exemplo um retângulo com a etiqueta «remover» numa de três garrafas de uma foto. Um objeto nunca é um rosto: não mexe na deteção, no agrupamento, nas pessoas nem nas pontuações de rosto.
+**Objetos.** O mesmo editor pode marcar um objeto em vez disso: escolha **Objeto**, desenhe o retângulo, escreva uma etiqueta (por exemplo «bolo de aniversário») e guarde. Os objetos aparecem como retângulos azuis com etiqueta na foto, a pesquisa da galeria encontra-os pela etiqueta e os assistentes podem lê-los (`GET /api/photo/objects`, ou o campo `objects` da ferramenta `get_photo`) para saber a que zona se refere. As marcas são sempre desenhadas por si, nunca detetadas automaticamente: indicam a um assistente onde atuar, por exemplo um retângulo com a etiqueta «remover» numa de três garrafas de uma foto. Um objeto nunca é um rosto: não mexe na deteção, no agrupamento, nas pessoas nem nas pontuações de rosto. Se as sobreposições de rostos e objetos não carregarem, cada uma tem o próprio botão identificado na foto para tentar novamente. Tentar carregar uma não recarrega a outra. O botão para rostos fica oculto quando os retângulos dos rostos estão desativados.
 
 ## Disparo de Varredura
 
@@ -611,10 +613,11 @@ Inicie uma varredura pelo navegador. O botão Varrer aparece quando **ambas** as
 
 Em uma instalação aberta de usuário único (`viewer.edition_password` vazio, o padrão), ninguém pode varrer pelo navegador. Exceção: sob `viewer.trusted_local_editing`, uma sessão de navegador local confiável, ou um assistente local com token de Edição completa, pode varrer sem `show_scan_button` nem senha de edição.
 
-A galeria vazia oferece **Escaneie as fotos para começar**. **Procurar novas fotos** também está na área de navegação global em qualquer largura. Ambos abrem o iniciador de varredura:
+A galeria vazia oferece **Escaneie as fotos para começar**. **Procurar novas fotos** também está na área de navegação global em qualquer largura. Ambos abrem o iniciador de varredura. Uma galeria vazia aberta enquanto roda uma varredura iniciada pelo visualizador (em outra aba, ou pela barra de menus do app para macOS) abre o iniciador sozinha e mostra essa varredura (uma execução do `facet.py` em um terminal não aparece):
 
-- Escolha um diretório da lista e inicie a varredura. Quando há apenas um diretório configurado, ele já vem selecionado.
-- Durante a varredura, o diálogo mostra suas três etapas (**Procurar**, **Analisar**, **Organizar**), o que a etapa atual está fazendo em palavras simples ("A procurar o sujeito principal"), quantas fotos estão prontas e aproximadamente quanto tempo falta para a análise (a etapa Organizar não tem estimativa). As linhas de saída brutas ficam recolhidas em **Registo técnico**, que se abre sozinho quando uma varredura falha.
+- Escolha uma pasta da lista (primeiro o nome, abaixo o caminho completo) e inicie a varredura. Quando há apenas uma pasta configurada, ela já vem selecionada.
+- Durante a varredura, o diálogo mostra suas três etapas (**Procurar**, **Analisar**, **Organizar**), o que a etapa atual está fazendo em palavras simples ("A procurar o sujeito principal"), quantas fotos a varredura contém e quantas estão prontas, e aproximadamente quanto tempo falta para a análise (a etapa Organizar não tem estimativa). Acima das etapas, as fotos que a varredura adicionou à biblioteca preenchem um pequeno painel à medida que chegam, as mais recentes primeiro, então uma primeira varredura longa mostra a sua biblioteca tomando forma (uma nova varredura de fotos que já estão na biblioteca o deixa vazio); o painel sai do caminho enquanto o log técnico está aberto e fica parado quando o sistema pede movimento reduzido. As linhas de saída brutas ficam recolhidas em **Registo técnico**, que mantém a linha mais recente à vista e se abre sozinho quando uma varredura falha.
+- **Continuar em segundo plano** fecha o diálogo sem parar a varredura; **Parar análise** a interrompe.
 - A galeria é atualizada quando a varredura termina, e uma mensagem informa quantas fotos novas foram adicionadas.
 - A varredura executa o `facet.py` em segundo plano; uma por vez.
 - A lista de diretórios combina os `directories` de cada usuário, os diretórios compartilhados, os destinos de `path_mapping` e `viewer.scan_directories`. Preencha `viewer.scan_directories` (por exemplo, `/data/photos`) para que instalações de usuário único e Docker tenham um destino.
@@ -669,7 +672,7 @@ Um álbum pode carregar um contexto de pontuação que decide qual categoria ven
 - Fotos adicionadas depois a um álbum manual herdam o contexto. Novas correspondências de um álbum inteligente, não; defina o contexto de novo.
 - **Limpar contexto** (diferente de escolher `default`) remove a marca. Uma foto que ainda está em outro álbum com contexto passa a ter esse contexto.
 - O Facet pode sugerir um contexto a partir do momento narrativo dominante do álbum (via `suggest_from_moments` de cada contexto). Nada é gravado até você confirmar.
-- Execute um recálculo (`POST /api/scan/recompute`) para que o novo contexto altere as categorias armazenadas.
+- Execute um recálculo (`POST /api/scan/recompute`) para que o novo contexto altere as categorias armazenadas. Fechar a caixa de diálogo interrompe suas consultas de progresso, não o recálculo em execução no servidor.
 
 Endpoints e contagens de resposta: [API.md](../API.md#albums).
 
@@ -687,7 +690,7 @@ Veja [Configuração da Exportação de portfólio](CONFIGURATION.md#exportaçã
 
 ### Compartilhamento de Fotos
 
-Compartilhe álbuns por links com token. Ver um álbum compartilhado não exige login.
+Compartilhe álbuns por links com token. Ver um álbum compartilhado não exige login. Se o navegador impedir a cópia do link, a caixa de diálogo informa a falha e deixa o link visível para que você possa copiá-lo manualmente.
 
 | Ação | Como Fazer |
 |--------|--------|
@@ -872,7 +875,7 @@ Clique no cartão de uma cápsula para iniciar uma apresentação:
 
 ### Atualização
 
-As cápsulas giram segundo um agendamento (padrão: 24 horas). **Regenerar** no cabeçalho as atualiza agora.
+As cápsulas giram segundo um agendamento (padrão: 24 horas). **Regenerar** no cabeçalho as atualiza agora. Abra a cápsula novamente para reproduzir a seleção atualizada de fotos.
 
 ### Geocodificação Inversa
 
@@ -1102,6 +1105,7 @@ Uma visão **somente leitura** da biblioteca como cenas cronológicas, na ordem 
 
 - Uma nova cena começa quando passam mais de `scenes.gap_minutes` entre as tomadas (ampliado em sessões esparsas). Sequências muito longas são divididas.
 - Abra **Cenas** na navegação principal para a biblioteca inteira, ou a ação **Exibir cenas deste álbum** do álbum na grade de Álbuns; um seletor troca de álbum. O item de navegação segue `viewer.features.show_scenes`.
+- Os botões Voltar e Avançar do navegador restauram o álbum selecionado. Se a primeira página não carregar, use **Tentar novamente** para recarregá-la sem trocar de álbum.
 - Cada cena tem um botão **Fazer a triagem desta cena**, só para edição, que abre a [Triagem](#triagem) nessa cena (`/culling?group_by=scene&album=&from=&to=`). Depois de confirmados todos os grupos da cena, a Triagem passa à cena seguinte desta lista e indica-a; após a última, regressa aqui. Uma confirmação que falha fica na cena.
 - Com os momentos narrativos calculados, cada cena recebe o título do seu momento principal, e `scenes.split_on_moment_change` pode dividir uma sequência onde o momento muda.
 - Cenas menores que `scenes.min_size` são omitidas; no máximo `scenes.max_photos` fotos são carregadas.
@@ -1191,7 +1195,7 @@ As categorias são verificadas em ordem crescente de `priority`; a primeira que 
 - **Prioridade global** — reordene a ordem base de avaliação.
 - **Contextos de pontuação** — padrões (`default`, `action_stage`, `party_event`, `portrait_session`, `wildlife`, `landscape`, `motorsport`) que promovem algumas categorias e excluem outras, sem alterar a ordem global. Edite qualquer padrão que não seja `default` na aba **Contexto de Pontuação**: arraste (ou mova para cima/baixo) as categorias promovidas, alterne as exclusões, salve. Uma categoria listada em ambas vence como excluída. `label_key` e `suggest_from_moments` não são editáveis aqui. Atribua um contexto por álbum (veja [Contexto de Pontuação](#contexto-de-pontuação)) ou por foto (abaixo).
 
-Nenhum dos dois repontua fotos por si só. Depois, execute um recálculo (`POST /api/scan/recompute`) e acompanhe `GET /api/scan/recompute_status`. Uma varredura ou recálculo já em execução a partir de um terminal bloqueia um novo no visualizador. Com `normalization.per_category` ligado, um recálculo pode não convergir totalmente — veja [Normalização](CONFIGURATION.md#normalization) e [Reordenar a prioridade global](CONFIGURATION.md#reordenando-a-prioridade-global).
+Nenhum dos dois repontua fotos por si só. Depois, execute um recálculo (`POST /api/scan/recompute`) e acompanhe `GET /api/scan/recompute_status`. Sair da tela interrompe suas consultas de progresso, não o recálculo em execução no servidor. Uma varredura ou recálculo já em execução a partir de um terminal bloqueia um novo no visualizador. Com `normalization.per_category` ligado, um recálculo pode não convergir totalmente — veja [Normalização](CONFIGURATION.md#normalization) e [Reordenar a prioridade global](CONFIGURATION.md#reordenando-a-prioridade-global).
 
 **Colisões de categoria** (`GET /api/stats/categories/overlap`) mostra qual categoria de maior prioridade está capturando as fotos de uma categoria. Por categoria lista **Atribuídas**, **Correspondem aos filtros** (se avaliada isoladamente) e **Capturadas por prioridade maior** (`matched - assigned`, com piso em 0). **Principais pares em colisão** classifica as categorias por fotos compartilhadas. A categoria genérica `default` fica de fora, pois corresponde a tudo.
 

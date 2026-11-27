@@ -228,7 +228,7 @@ Il pulsante di ordinamento nell'intestazione (e nella barra mobile) mostra l'ico
 
 Le velocità dell'otturatore si ordinano per durata, quindi `1/250` e `0.004` sono uguali. I valori mancanti o non validi vanno in fondo in entrambe le direzioni.
 
-**Data di aggiunta** ordina in base a quando Facet ha scansionato una foto per la prima volta, così una nuova importazione compare per prima in ordine decrescente qualunque sia la sua data di scatto. Una nuova scansione, anche con `--force`, la conserva. Una foto che hai spostato tu stesso torna come una foto nuova, a meno che non esegui [`--relink-photos`](RELINK.md). Le foto già presenti nella libreria al momento dell'aggiornamento non hanno una data finché una scansione non le riscrive (prendono allora l'ora della loro scansione precedente), e vanno in fondo in entrambe le direzioni. I link degli album condivisi non mostrano questa data né consentono di ordinare in base a essa.
+**Data di aggiunta** ordina in base a quando Facet ha scansionato una foto per la prima volta, così una nuova importazione compare per prima in ordine decrescente qualunque sia la sua data di scatto. Una nuova scansione, anche con `--force`, la conserva. Una foto che hai spostato tu stesso torna come una foto nuova, a meno che non esegui [`--relink-photos`](RELINK.md). Le foto già presenti nella libreria al momento dell'aggiornamento non hanno una data finché una scansione non le riscrive (prendono allora l'ora della loro scansione precedente), e vanno in fondo in entrambe le direzioni. Finché nessuna foto ha una data, l'opzione non compare nel menu di ordinamento. In un album si chiama **Data di aggiunta alla libreria**, perché non è il momento in cui la foto è entrata nell'album. I link degli album condivisi non mostrano questa data né consentono di ordinare in base a essa.
 
 Colonne ordinabili per gruppo (da `viewer.sort_options`):
 
@@ -382,6 +382,8 @@ Le anteprime di gruppo fissano i percorsi delle foto prima di Applica, inclusi i
 La valutazione offre Imposta o Cancella. I tag manuali offrono Aggiungi, Rimuovi, Sostituisci e Cancella; gli altri campi e i tag IA restano invariati. Sostituisci/Cancella non può essere ripetuto alla cieca dopo una risposta incerta: ricarica ed esamina prima il risultato. I cambiamenti di accesso o account fermano i nuovi lotti. Anche l’avvio della navigazione interrompe i nuovi lotti di tag manuali. Una richiesta già inviata può comunque completarsi.
 
 L’ispezione riguarda la foto visualizzata, indipendentemente dal gruppo selezionato. Le valutazioni IA, le stelle personali, Conserva/Rifiuta e la foto migliore suggerita dal gruppo sono distinti. Le misurazioni mancanti riportano Non disponibile; zero è una misurazione valida. Le etichette delle versioni indicano l’immagine decodificata e le sue dimensioni, con stati di caricamento, errore e Riprova. Ingrandimento e lente esaminano i pixel visualizzati, non i dati RAW del sensore. La provenienza dell’istogramma distingue le immagini elaborate salvate dalle stime delle miniature. I ritagli salvati di volti/soggetti possono aiutare l’ispezione manuale; quando una corrispondenza manca o è ambigua resta disponibile l’inquadratura manuale. Collegare i movimenti non allinea i soggetti.
+
+In **Menu utente → Visualizzazione**, disattiva **Mostra informazioni sulla sorgente dell’immagine** per nascondere il nome della sorgente e le dimensioni in pixel nella pagina della foto. Zoom e adattamento restano disponibili come controlli mobili in basso a destra, senza una riga separata sotto l’immagine. Gli stati di caricamento, gli errori e la possibilità di riprovare restano visibili. La preferenza è attiva per impostazione predefinita e viene salvata in questo browser.
 
 Nella pagina della foto aperta, il pannello di ispezione inizia con i controlli di revisione, senza titolo né linea sopra: Conserva/Indeciso/Scarta, poi le stelle di valutazione con il pulsante preferito sulla stessa riga. I tre segmenti di decisione hanno etichette visibili e indicano lo stato attuale. Sotto l’immagine sono disponibili **−**, **Adatta** e **+**; Adatta termina anche un trascinamento attivo. Precedente/Successiva scorre la raccolta corrente della galleria e carica un’altra pagina quando serve, anche dalla copertina di una pila. Sul telefono il nome del file può andare a capo e le impostazioni dei riquadri dei volti sono in **Altro**.
 
@@ -602,7 +604,7 @@ Salvare, modificare o rimuovere un volto manuale aggiorna i riquadri e le person
 
 L'impostazione legacy `viewer.performance.face_cache_size` viene ignorata e si può rimuovere.
 
-**Oggetti.** Lo stesso editor può segnare invece un oggetto: scegli **Oggetto**, disegna il rettangolo, scrivi un'etichetta (per esempio «torta di compleanno») e salva. Gli oggetti appaiono come rettangoli blu con etichetta sulla foto, la ricerca della galleria li trova per etichetta e gli assistenti possono leggerli (`GET /api/photo/objects`, o il campo `objects` dello strumento `get_photo`) per sapere quale zona si intende. I segni li disegni sempre tu, non vengono mai rilevati automaticamente: indicano a un assistente dove intervenire, per esempio un rettangolo con l'etichetta «rimuovi» su una di tre bottiglie in una foto. Un oggetto non è mai un volto: non tocca rilevamento, raggruppamento, persone né punteggi dei volti.
+**Oggetti.** Lo stesso editor può segnare invece un oggetto: scegli **Oggetto**, disegna il rettangolo, scrivi un'etichetta (per esempio «torta di compleanno») e salva. Gli oggetti appaiono come rettangoli blu con etichetta sulla foto, la ricerca della galleria li trova per etichetta e gli assistenti possono leggerli (`GET /api/photo/objects`, o il campo `objects` dello strumento `get_photo`) per sapere quale zona si intende. I segni li disegni sempre tu, non vengono mai rilevati automaticamente: indicano a un assistente dove intervenire, per esempio un rettangolo con l'etichetta «rimuovi» su una di tre bottiglie in una foto. Un oggetto non è mai un volto: non tocca rilevamento, raggruppamento, persone né punteggi dei volti. Se non si caricano i riquadri dei volti e degli oggetti, ciascun livello ha un proprio pulsante con etichetta sulla foto per riprovare. Riprovare su un livello non ricarica l’altro. Il pulsante per i volti non compare quando i riquadri dei volti sono disattivati.
 
 ## Avvio scansione
 
@@ -613,10 +615,11 @@ Avvia una scansione dal browser. Il pulsante Scansione compare quando **entrambe
 
 Su un'installazione aperta a utente singolo (`viewer.edition_password` vuota, il valore predefinito), nessuno può avviare scansioni dal browser. Eccezione: con `viewer.trusted_local_editing`, una sessione del browser locale fidata, o un assistente locale con un token di modifica completa, può avviare una scansione senza `show_scan_button` né password di modifica.
 
-La galleria vuota offre **Scansiona le foto per iniziare**. **Scansiona nuove foto** è disponibile anche nell’area di navigazione globale a ogni larghezza. Entrambi aprono l’avvio scansione:
+La galleria vuota offre **Scansiona le foto per iniziare**. **Scansiona nuove foto** è disponibile anche nell’area di navigazione globale a ogni larghezza. Entrambi aprono l’avvio scansione. Una galleria vuota aperta mentre è in corso una scansione avviata dal visualizzatore (da un'altra scheda, o dalla barra dei menu dell'app macOS) lo apre da sola e mostra quella scansione (una scansione lanciata con `facet.py` in un terminale non viene mostrata):
 
-- Scegli una directory dall'elenco e avvia la scansione. Se è configurata una sola directory, è già selezionata.
-- Durante la scansione, la finestra mostra le sue tre fasi (**Ricerca**, **Analisi**, **Organizzazione**), che cosa sta facendo il passaggio corrente in parole semplici («Ricerca del soggetto principale»), quante foto sono pronte e quanto manca all'incirca alla fine dell'analisi (la fase Organizzazione non ha una stima). Le righe di output grezze sono ripiegate sotto **Registro tecnico**, che si apre da solo quando una scansione fallisce.
+- Scegli una cartella dall'elenco (prima il nome, sotto il percorso completo) e avvia la scansione. Se è configurata una sola cartella, è già selezionata.
+- Durante la scansione, la finestra mostra le sue tre fasi (**Ricerca**, **Analisi**, **Organizzazione**), che cosa sta facendo il passaggio corrente in parole semplici («Ricerca del soggetto principale»), quante foto contiene la scansione e quante sono pronte, e quanto manca all'incirca alla fine dell'analisi (la fase Organizzazione non ha una stima). Sopra i passaggi, le foto che la scansione ha aggiunto alla libreria riempiono un piccolo riquadro man mano che arrivano, a partire dalle più recenti, così una lunga prima scansione mostra la tua libreria che prende forma (una nuova scansione di foto già presenti lo lascia vuoto); il riquadro si fa da parte mentre il registro tecnico è aperto e resta fermo quando il sistema chiede di ridurre il movimento. Le righe di output grezze sono ripiegate sotto **Registro tecnico**, che tiene in vista la riga più recente e si apre da solo quando una scansione fallisce.
+- **Continua in background** chiude la finestra senza fermare la scansione; **Interrompi scansione** la ferma.
 - La galleria si aggiorna al termine della scansione, e un messaggio indica quante nuove foto sono state aggiunte.
 - La scansione esegue `facet.py` in background; una scansione alla volta.
 - L'elenco delle directory combina le `directories` di ogni utente, le directory condivise, i target di `path_mapping` e `viewer.scan_directories`. Imposta `viewer.scan_directories` (per es. `/data/photos`) così le installazioni a utente singolo e Docker hanno una destinazione.
@@ -671,7 +674,7 @@ Un album può portare un contesto di punteggio che decide quale categoria vince 
 - Le foto aggiunte in seguito a un album manuale ereditano il contesto. Le nuove corrispondenze di un album intelligente no; imposta di nuovo il contesto.
 - **Rimuovi contesto** (non è lo stesso che scegliere `default`) rimuove l'applicazione. Una foto ancora in un altro album con un contesto riceve invece quel contesto.
 - Facet può suggerire un contesto dal momento narrativo dominante dell'album (tramite `suggest_from_moments` di ogni contesto). Non scrive nulla finché non confermi.
-- Esegui un ricalcolo (`POST /api/scan/recompute`) perché il nuovo contesto cambi le categorie memorizzate.
+- Esegui un ricalcolo (`POST /api/scan/recompute`) perché il nuovo contesto cambi le categorie memorizzate. Chiudere la finestra di dialogo interrompe i controlli di avanzamento, non il ricalcolo in corso sul server.
 
 Endpoint e conteggi delle risposte: [API.md](../API.md#albums).
 
@@ -689,7 +692,7 @@ Vedi [Configurazione dell'esportazione portfolio](CONFIGURATION.md#esportazione-
 
 ### Condivisione foto
 
-Condividi gli album tramite link con token. Visualizzare un album condiviso non richiede il login.
+Condividi gli album tramite link con token. Visualizzare un album condiviso non richiede il login. Se il browser non consente di copiare il link, la finestra di dialogo segnala il problema e lascia il link visibile per copiarlo manualmente.
 
 | Azione | Come |
 |--------|--------|
@@ -874,7 +877,7 @@ Clicca una scheda di capsula per avviare una presentazione:
 
 ### Aggiornamento
 
-Le capsule ruotano secondo una pianificazione (predefinito: 24 ore). **Rigenera** nell'intestazione le aggiorna subito.
+Le capsule ruotano secondo una pianificazione (predefinito: 24 ore). **Rigenera** nell'intestazione le aggiorna subito. Riapri una capsula per riprodurre la selezione aggiornata di foto.
 
 ### Geocodifica inversa
 
@@ -1104,6 +1107,7 @@ Una vista in **sola lettura** della libreria come scene cronologiche, in ordine 
 
 - Una nuova scena inizia quando passano più di `scenes.gap_minutes` tra gli scatti (ampliato sugli shooting rarefatti). Le sequenze molto lunghe vengono divise.
 - Apri **Scene** nella navigazione principale per l'intera libreria, o l'azione **Mostra le scene di questo album** di un album nella griglia Album; un selettore cambia album. La voce di navigazione segue `viewer.features.show_scenes`.
+- I pulsanti Indietro e Avanti del browser ripristinano l’album selezionato. Se la prima pagina non si carica, usa **Riprova** per ricaricarla senza cambiare album.
 - Ogni scena ha un pulsante **Seleziona questa scena** solo per la modifica che apre [Selezione](#selezione) su quella scena (`/culling?group_by=scene&album=&from=&to=`). Confermati tutti i gruppi della scena, la Selezione passa alla scena successiva di questo elenco e la indica; dopo l'ultima torna qui. Una conferma non riuscita resta sulla scena.
 - Con i momenti narrativi calcolati, ogni scena ha come titolo il suo momento principale, e `scenes.split_on_moment_change` può dividere una sequenza dove il momento cambia.
 - Le scene più piccole di `scenes.min_size` vengono omesse; si caricano al massimo `scenes.max_photos` foto.
@@ -1193,7 +1197,7 @@ Le categorie vengono controllate in ordine crescente di `priority`; vince la pri
 - **Priorità globale** — riordina l'ordine di valutazione di base.
 - **Contesti di punteggio** — preset (`default`, `action_stage`, `party_event`, `portrait_session`, `wildlife`, `landscape`, `motorsport`) che promuovono alcune categorie ed escludono altre, senza cambiare l'ordine globale. Modifica qualsiasi preset non `default` nella scheda **Contesto di punteggio**: trascina (o sposta su/giù) le categorie promosse, attiva le esclusioni, salva. Una categoria elencata in entrambi vince come esclusa. `label_key` e `suggest_from_moments` non sono modificabili qui. Assegna un contesto per album (vedi [Contesto di punteggio](#contesto-di-punteggio)) o per foto (sotto).
 
-Nessuno dei due rivaluta le foto da solo. Poi esegui un ricalcolo (`POST /api/scan/recompute`) e osserva `GET /api/scan/recompute_status`. Una scansione o un ricalcolo già in corso da un terminale impedisce di avviarne uno nuovo dalla galleria. Con `normalization.per_category` attivo, un ricalcolo può non convergere del tutto — vedi [Normalizzazione](CONFIGURATION.md#normalization) e [Riordinare la priorità globale](CONFIGURATION.md#riordinare-la-priorità-globale).
+Nessuno dei due rivaluta le foto da solo. Poi esegui un ricalcolo (`POST /api/scan/recompute`) e osserva `GET /api/scan/recompute_status`. Uscire dalla vista interrompe i controlli di avanzamento, non il ricalcolo in corso sul server. Una scansione o un ricalcolo già in corso da un terminale impedisce di avviarne uno nuovo dalla galleria. Con `normalization.per_category` attivo, un ricalcolo può non convergere del tutto — vedi [Normalizzazione](CONFIGURATION.md#normalization) e [Riordinare la priorità globale](CONFIGURATION.md#riordinare-la-priorità-globale).
 
 **Collisioni tra categorie** (`GET /api/stats/categories/overlap`) mostra quale categoria a priorità più alta cattura le foto di una categoria. Per categoria elenca **Assegnate**, **Corrispondenze filtri** (se valutata da sola) e **Catturate da priorità superiore** (`matched - assigned`, con minimo 0). **Coppie con più collisioni** ordina le categorie per foto condivise. Il catch-all `default` è escluso, perché corrisponde a tutto.
 

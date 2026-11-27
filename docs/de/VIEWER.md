@@ -228,7 +228,7 @@ Die Sortierschaltfläche in der Kopfzeile (und der mobilen Werkzeugleiste) zeigt
 
 Verschlusszeiten werden nach Dauer sortiert, daher sind `1/250` und `0.004` gleich. Fehlende oder ungültige Werte erscheinen in beiden Richtungen zuletzt.
 
-**Hinzugefügt am** sortiert danach, wann Facet ein Foto zum ersten Mal gescannt hat, sodass ein neuer Import in absteigender Reihenfolge unabhängig von seinem Aufnahmedatum zuerst kommt. Ein erneuter Scan, auch mit `--force`, behält es bei. Ein Foto, das Sie selbst verschoben haben, kommt als neues Foto zurück, sofern Sie nicht [`--relink-photos`](RELINK.md) ausführen. Fotos, die beim Update bereits in der Bibliothek sind, haben kein Datum, bis ein Scan sie neu schreibt (sie übernehmen dann die Zeit ihres vorherigen Scans), und erscheinen in beiden Richtungen zuletzt. Links zu geteilten Alben zeigen dieses Datum weder an noch sortieren sie danach.
+**Hinzugefügt am** sortiert danach, wann Facet ein Foto zum ersten Mal gescannt hat, sodass ein neuer Import in absteigender Reihenfolge unabhängig von seinem Aufnahmedatum zuerst kommt. Ein erneuter Scan, auch mit `--force`, behält es bei. Ein Foto, das Sie selbst verschoben haben, kommt als neues Foto zurück, sofern Sie nicht [`--relink-photos`](RELINK.md) ausführen. Fotos, die beim Update bereits in der Bibliothek sind, haben kein Datum, bis ein Scan sie neu schreibt (sie übernehmen dann die Zeit ihres vorherigen Scans), und erscheinen in beiden Richtungen zuletzt. Solange kein Foto ein Datum hat, fehlt die Option im Sortiermenü. In einem Album heißt sie **Zur Bibliothek hinzugefügt am**, weil es nicht der Zeitpunkt ist, zu dem das Foto ins Album kam. Links zu geteilten Alben zeigen dieses Datum weder an noch sortieren sie danach.
 
 Sortierbare Spalten nach Gruppe (aus `viewer.sort_options`):
 
@@ -383,6 +383,8 @@ Sammelvorschauen legen vor Anwenden die Zielpfade fest. Bei einer Auswahl der ge
 Bei Bewertungen stehen Setzen und Löschen zur Verfügung. Manuelle Tags bieten Hinzufügen, Entfernen, Ersetzen und Löschen; andere Felder und KI-Tags bleiben unverändert. Ersetzen/Löschen darf nach einer ungewissen Antwort nicht blind wiederholt werden: Laden Sie das Ergebnis neu und prüfen Sie es zuerst. Änderungen an Zugriff oder Konto stoppen neue Teilmengen. Auch beim Start einer Navigation werden keine weiteren Teilmengen manueller Tags gesendet. Eine bereits gesendete Anfrage kann noch abgeschlossen werden.
 
 Die Inspektion gehört zum angezeigten Foto, unabhängig von der ausgewählten Sammelbearbeitung. KI-Beurteilungen, persönliche Sterne, Behalten/Ablehnen und der Vorschlag für das beste Gruppenfoto sind getrennt. Fehlende Messwerte heißen Nicht verfügbar; null ist ein gültiger Messwert. Darstellungsbeschriftungen nennen das dekodierte Bild und seine Abmessungen sowie Lade-, Fehler- und Wiederholungszustände. Vergrößerung und Lupe prüfen angezeigte Pixel, keine RAW-Sensordaten. Die Histogrammherkunft unterscheidet gespeicherte Darstellungen von Schätzungen aus Miniaturen. Gespeicherte Gesichts-/Motivausschnitte können die manuelle Prüfung unterstützen; bei fehlender oder mehrdeutiger Zuordnung bleibt manuelles Ausrichten verfügbar. Gekoppelte Bewegungen sind keine Motivausrichtung.
+
+Unter **Benutzermenü → Anzeige** lässt sich **Informationen zur Bildquelle anzeigen** ausschalten, um auf der Fotoseite den Quellnamen und die Pixelmaße auszublenden. Zoom und Einpassen bleiben als schwebende Bedienelemente unten rechts verfügbar, ohne eine zusätzliche Zeile unter dem Bild. Ladestatus, Fehler und die Möglichkeit zum erneuten Versuch bleiben sichtbar. Die Einstellung ist standardmäßig aktiviert und wird in diesem Browser gespeichert.
 
 Auf der geöffneten Fotoseite beginnt der Prüfbereich mit den Prüfelementen, ohne Titel und ohne Trennlinie darüber: Behalten/Unentschieden/Ablehnen, dann die Bewertungssterne mit dem Favoritenknopf in derselben Zeile. Die drei beschrifteten Entscheidungssegmente zeigen den aktuellen Zustand. Unter dem Bild stehen **−**, **Einpassen** und **+**; Einpassen beendet auch ein laufendes Verschieben. Die Pfeile wechseln zum vorherigen/nächsten Eintrag der aktuellen Galeriesammlung und laden bei Bedarf eine weitere Seite, auch beim Titelbild eines Stapels. Auf dem Smartphone darf der Dateiname umbrechen; die Einstellungen für Gesichtsrahmen stehen unter **Mehr**.
 
@@ -603,7 +605,7 @@ Beim Speichern, Bearbeiten oder Entfernen eines manuellen Gesichts werden die Ge
 
 Die veraltete Einstellung `viewer.performance.face_cache_size` wird ignoriert und kann entfernt werden.
 
-**Objekte.** Derselbe Editor kann stattdessen ein Objekt markieren: **Objekt** wählen, das Rechteck ziehen, eine Bezeichnung eingeben (zum Beispiel „Geburtstagstorte“) und speichern. Objekte erscheinen als blaue, beschriftete Rechtecke auf dem Foto, die Galeriesuche findet sie über die Bezeichnung, und Assistenten können sie lesen (`GET /api/photo/objects` oder das Feld `objects` des Tools `get_photo`), um zu wissen, welcher Bereich gemeint ist. Markierungen zeichnen immer Sie selbst, sie werden nie automatisch erkannt: Sie zeigen einem Assistenten, wo er handeln soll, zum Beispiel ein Rechteck mit der Bezeichnung „entfernen“ um eine von drei Flaschen auf einem Foto. Ein Objekt ist nie ein Gesicht: Es berührt weder Erkennung, Clustering, Personen noch Gesichtswertungen.
+**Objekte.** Derselbe Editor kann stattdessen ein Objekt markieren: **Objekt** wählen, das Rechteck ziehen, eine Bezeichnung eingeben (zum Beispiel „Geburtstagstorte“) und speichern. Objekte erscheinen als blaue, beschriftete Rechtecke auf dem Foto, die Galeriesuche findet sie über die Bezeichnung, und Assistenten können sie lesen (`GET /api/photo/objects` oder das Feld `objects` des Tools `get_photo`), um zu wissen, welcher Bereich gemeint ist. Markierungen zeichnen immer Sie selbst, sie werden nie automatisch erkannt: Sie zeigen einem Assistenten, wo er handeln soll, zum Beispiel ein Rechteck mit der Bezeichnung „entfernen“ um eine von drei Flaschen auf einem Foto. Ein Objekt ist nie ein Gesicht: Es berührt weder Erkennung, Clustering, Personen noch Gesichtswertungen. Lassen sich die Einblendungen für Gesichter und Objekte nicht laden, hat jede eine eigene beschriftete Schaltfläche auf dem Foto. Laden Sie eine Einblendung erneut, bleibt die andere unverändert. Sind die Gesichtsrahmen auf **Aus** gestellt, wird die Schaltfläche für Gesichter ausgeblendet.
 
 ## Scan auslösen
 
@@ -614,10 +616,11 @@ Starten Sie einen Scan im Browser. Die Scan-Schaltfläche erscheint, wenn **beid
 
 Auf einer offenen Einzelbenutzer-Installation (leeres `viewer.edition_password`, der Standard) kann niemand im Browser scannen. Ausnahme: Unter `viewer.trusted_local_editing` kann eine vertrauenswürdige lokale Browsersitzung oder ein lokaler Assistent mit Token für volle Bearbeitung ohne `show_scan_button` oder Bearbeitungspasswort scannen.
 
-Die leere Galerie bietet **Fotos scannen, um zu beginnen**. **Nach neuen Fotos suchen** steht außerdem bei jeder Breite im globalen Navigationsbereich. Beide öffnen den Scan-Starter:
+Die leere Galerie bietet **Fotos scannen, um zu beginnen**. **Nach neuen Fotos suchen** steht außerdem bei jeder Breite im globalen Navigationsbereich. Beide öffnen den Scan-Starter. Eine leere Galerie, die geöffnet wird, während ein vom Viewer gestarteter Scan läuft (aus einem anderen Tab oder aus der Menüleiste der macOS-App), öffnet ihn von selbst und zeigt diesen Scan (ein in einem Terminal mit `facet.py` gestarteter Lauf wird nicht angezeigt):
 
-- Wählen Sie ein Verzeichnis aus der Liste und starten Sie den Scan. Ist nur ein Verzeichnis konfiguriert, ist es bereits ausgewählt.
-- Während des Scans zeigt der Dialog dessen drei Phasen (**Suchen**, **Analysieren**, **Ordnen**), was der aktuelle Schritt gerade tut, in einfachen Worten („Hauptmotiv wird gesucht“), wie viele Fotos fertig sind und wie lange die Analyse ungefähr noch dauert (für die Phase Ordnen gibt es keine Schätzung). Die rohen Ausgabezeilen sind unter **Technisches Protokoll** eingeklappt; es öffnet sich von selbst, wenn ein Scan fehlschlägt.
+- Wählen Sie einen Ordner aus der Liste (zuerst sein Name, darunter sein vollständiger Pfad) und starten Sie den Scan. Ist nur ein Ordner konfiguriert, ist er bereits ausgewählt.
+- Während des Scans zeigt der Dialog dessen drei Phasen (**Suchen**, **Analysieren**, **Ordnen**), was der aktuelle Schritt gerade tut, in einfachen Worten („Hauptmotiv wird gesucht“), wie viele Fotos der Scan umfasst und wie viele davon fertig sind, und wie lange die Analyse ungefähr noch dauert (für die Phase Ordnen gibt es keine Schätzung). Über den Schritten füllen die Fotos, die der Scan der Bibliothek hinzugefügt hat, nach und nach ein kleines Feld, die neuesten zuerst, sodass ein langer erster Scan zeigt, wie Ihre Bibliothek Gestalt annimmt (ein erneuter Scan bereits vorhandener Fotos lässt es leer); das Feld tritt zurück, solange das technische Protokoll offen ist, und bleibt still, wenn das System reduzierte Bewegung verlangt. Die rohen Ausgabezeilen sind unter **Technisches Protokoll** eingeklappt; es hält die neueste Zeile im Blick und öffnet sich von selbst, wenn ein Scan fehlschlägt.
+- **Im Hintergrund weiterlaufen** schließt den Dialog, ohne den Scan anzuhalten; **Scan stoppen** hält ihn an.
 - Die Galerie aktualisiert sich, wenn der Scan endet, und eine Meldung nennt die Anzahl der neu hinzugefügten Fotos.
 - Der Scan führt `facet.py` im Hintergrund aus; es läuft jeweils nur ein Scan.
 - Die Verzeichnisliste kombiniert die `directories` jedes Benutzers, geteilte Verzeichnisse, `path_mapping`-Ziele und `viewer.scan_directories`. Füllen Sie `viewer.scan_directories` (z. B. `/data/photos`), damit Einzelbenutzer- und Docker-Installationen ein Ziel haben.
@@ -672,7 +675,7 @@ Ein Album kann einen Bewertungskontext tragen, der unabhängig von der globalen 
 - Fotos, die später zu einem manuellen Album hinzukommen, erben den Kontext. Neue Treffer eines intelligenten Albums nicht; legen Sie den Kontext erneut fest.
 - **Kontext löschen** (nicht dasselbe wie die Wahl von `default`) entfernt den Stempel. Ein Foto, das noch in einem anderen Album mit Kontext liegt, erhält stattdessen diesen Kontext.
 - Facet kann einen Kontext anhand des vorherrschenden narrativen Moments des Albums vorschlagen (über `suggest_from_moments` jedes Kontexts). Es schreibt nichts, bis Sie bestätigen.
-- Führen Sie eine Neuberechnung aus (`POST /api/scan/recompute`), damit der neue Kontext gespeicherte Kategorien ändert.
+- Führen Sie eine Neuberechnung aus (`POST /api/scan/recompute`), damit der neue Kontext gespeicherte Kategorien ändert. Beim Schließen des Dialogs werden die Fortschrittsabfragen beendet, nicht die Neuberechnung auf dem Server.
 
 Endpunkte und Antwortzähler: [API.md](../API.md#albums).
 
@@ -690,7 +693,7 @@ Siehe [Konfiguration des Portfolio-Exports](CONFIGURATION.md#portfolio-export). 
 
 ### Fotofreigabe
 
-Geben Sie Alben über tokenisierte Links frei. Das Ansehen eines freigegebenen Albums erfordert keine Anmeldung.
+Geben Sie Alben über tokenisierte Links frei. Das Ansehen eines freigegebenen Albums erfordert keine Anmeldung. Wenn der Browser das Kopieren verweigert, meldet der Dialog den Fehler und zeigt den Link weiterhin zum manuellen Kopieren an.
 
 | Aktion | Vorgehen |
 |--------|--------|
@@ -875,7 +878,7 @@ Klicken Sie auf eine Kapselkarte, um eine Diashow zu starten:
 
 ### Aktualität
 
-Kapseln rotieren nach einem Zeitplan (Standard: 24 Stunden). **Neu erzeugen** in der Kopfzeile aktualisiert sie sofort.
+Kapseln rotieren nach einem Zeitplan (Standard: 24 Stunden). **Neu erzeugen** in der Kopfzeile aktualisiert sie sofort. Öffnen Sie eine Kapsel erneut, um die aktualisierte Fotoauswahl abzuspielen.
 
 ### Umgekehrte Geocodierung
 
@@ -1105,6 +1108,7 @@ Eine **schreibgeschützte** Ansicht der Bibliothek als chronologische Szenen, in
 
 - Eine neue Szene beginnt, wenn mehr als `scenes.gap_minutes` zwischen Aufnahmen liegen (bei spärlichen Shootings erweitert). Sehr lange Abschnitte werden geteilt.
 - Öffnen Sie **Szenen** in der Hauptnavigation für die ganze Bibliothek oder die Aktion **Szenen dieses Albums anzeigen** im Albumraster; eine Auswahl wechselt zwischen Alben. Der Navigationseintrag folgt `viewer.features.show_scenes`.
+- Die Browser-Schaltflächen „Zurück“ und „Vor“ stellen das ausgewählte Album wieder her. Kann die erste Seite nicht geladen werden, laden Sie sie mit **Erneut versuchen** noch einmal, ohne das Album zu wechseln.
 - Jede Szene hat eine nur für Edition verfügbare Schaltfläche **Diese Szene aussortieren**, die [Auswahl](#auswahl) für diese Szene öffnet (`/culling?group_by=scene&album=&from=&to=`). Sind alle Gruppen der Szene bestätigt, wechselt die Auswahl zur nächsten Szene dieser Liste und nennt sie; nach der letzten kehrt sie hierher zurück. Schlägt eine Bestätigung fehl, bleibt sie auf der Szene.
 - Sind narrative Momente berechnet, trägt jede Szene den Titel ihres wichtigsten Moments, und `scenes.split_on_moment_change` kann einen Abschnitt teilen, wo der Moment wechselt.
 - Szenen kleiner als `scenes.min_size` werden ausgelassen; es werden höchstens `scenes.max_photos` Fotos geladen.
@@ -1194,7 +1198,7 @@ Kategorien werden in aufsteigender `priority`-Reihenfolge geprüft; die erste Ü
 - **Globale Priorität** — die Basis-Auswertungsreihenfolge umordnen.
 - **Bewertungskontexte** — Voreinstellungen (`default`, `action_stage`, `party_event`, `portrait_session`, `wildlife`, `landscape`, `motorsport`), die einige Kategorien vorziehen und andere ausschließen, ohne die globale Reihenfolge zu ändern. Bearbeiten Sie jede Voreinstellung außer `default` im Tab **Bewertungskontext**: Ziehen Sie die vorgezogenen Kategorien (oder verschieben Sie sie nach oben/unten), schalten Sie Ausschlüsse um, speichern Sie. Eine in beiden aufgeführte Kategorie gilt als ausgeschlossen. `label_key` und `suggest_from_moments` sind hier nicht bearbeitbar. Weisen Sie einen Kontext pro Album (siehe [Bewertungskontext](#bewertungskontext)) oder pro Foto (unten) zu.
 
-Keines von beiden bewertet Fotos von selbst neu. Führen Sie danach eine Neuberechnung aus (`POST /api/scan/recompute`) und beobachten Sie `GET /api/scan/recompute_status`. Ein bereits laufender Scan oder eine Neuberechnung aus einem Terminal blockiert einen neuen aus dem Viewer. Bei aktivem `normalization.per_category` konvergiert eine Neuberechnung womöglich nicht vollständig — siehe [Normalisierung](CONFIGURATION.md#normalization) und [Die globale Priorität umordnen](CONFIGURATION.md#die-globale-priorität-neu-ordnen).
+Keines von beiden bewertet Fotos von selbst neu. Führen Sie danach eine Neuberechnung aus (`POST /api/scan/recompute`) und beobachten Sie `GET /api/scan/recompute_status`. Beim Verlassen der Ansicht werden die Fortschrittsabfragen beendet, nicht die Neuberechnung auf dem Server. Ein bereits laufender Scan oder eine Neuberechnung aus einem Terminal blockiert einen neuen aus dem Viewer. Bei aktivem `normalization.per_category` konvergiert eine Neuberechnung womöglich nicht vollständig — siehe [Normalisierung](CONFIGURATION.md#normalization) und [Die globale Priorität umordnen](CONFIGURATION.md#die-globale-priorität-neu-ordnen).
 
 **Kategoriekollisionen** (`GET /api/stats/categories/overlap`) zeigt, welche Kategorie höherer Priorität die Fotos einer Kategorie an sich zieht. Pro Kategorie listet es **Zugewiesen**, **Passt zu Filtern** (bei alleiniger Auswertung) und **Von höherer Priorität erfasst** (`matched - assigned`, mindestens 0). **Häufigste kollidierende Paare** ordnet Kategorien nach gemeinsamen Fotos. Der Auffangwert `default` bleibt außen vor, da er alles trifft.
 

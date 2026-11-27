@@ -64,6 +64,7 @@ import { setScopePatch } from '../gallery/gallery-filters.util';
 import * as L from 'leaflet';
 import { createLeafletMap, OSM_TILES } from '../../shared/leaflet';
 import { MapSourcePreferences } from '../../core/services/map-source-preferences.service';
+import { PhotoReadoutPreferences } from '../../core/services/photo-readout-preferences.service';
 import { I18N, i18nKeys } from '../../core/i18n/keys';
 import { isPageShortcutBlocked } from '../../shared/utils/keyboard';
 import { privateImageSessionKey } from '../../shared/utils/private-image-session';
@@ -313,7 +314,7 @@ function inDetectedSet(photo: Photo): boolean {
             (choose)="openCollectionPhoto($event)" (more)="loadCollectionPage()" (step)="stepCollection($event)" />
         }
         <!-- Image panel -->
-        <div class="flex min-h-40 max-h-[62dvh] min-w-0 shrink-0 flex-col lg:max-h-none lg:min-h-0 lg:flex-1">
+        <div class="relative flex min-h-40 max-h-[62dvh] min-w-0 shrink-0 flex-col lg:max-h-none lg:min-h-0 lg:flex-1">
         <div data-photo-canvas tabindex="0" role="group" [attr.aria-label]="I18N.photo_detail.inspection.title | translate" aria-describedby="photo-inspection-help" [appZoomPan]="p.path" #zoom="zoomPan" [style.aspect-ratio]="photoAspect()" class="group/photo focus-visible:!outline-2 focus-visible:!-outline-offset-4 focus-visible:!outline-white flex flex-auto min-h-0 items-center justify-center bg-[var(--facet-image-canvas)] relative overflow-hidden cursor-grab lg:!aspect-auto lg:flex-1">
           @for (imagePhoto of [p]; track imagePhoto.path) {
           <!-- The collection already loads this thumbnail; keep it underneath
@@ -347,13 +348,15 @@ function inDetectedSet(photo: Photo): boolean {
               <button type="button" data-photo-previous class="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white disabled:invisible"
                 [disabled]="!collectionNavigation().previous || store.loading()" [attr.aria-label]="I18N.photo_detail.collection.previous | translate"
                 (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()" (click)="stepCollectionPhoto(-1); $event.stopPropagation()"><mat-icon aria-hidden="true">chevron_left</mat-icon></button>
-              <span data-collection-position [attr.title]="I18N.photo_detail.collection.title | translate" class="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs tabular-nums text-white">{{ I18N.photo_detail.collection.position | translate:{ position: collectionNavigation().position, total: store.total() } }}</span>
+              <span data-collection-position [attr.title]="I18N.photo_detail.collection.title | translate"
+                class="absolute bottom-2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs tabular-nums text-white"
+                [class]="readoutPreferences.visible() ? 'left-1/2 -translate-x-1/2' : 'left-2 max-w-[calc(100%_-_11rem)] truncate'">{{ I18N.photo_detail.collection.position | translate:{ position: collectionNavigation().position, total: store.total() } }}</span>
               <button type="button" data-photo-next class="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white disabled:invisible"
                 [disabled]="!collectionNavigation().next || store.loading()" [attr.aria-label]="I18N.photo_detail.collection.next | translate"
                 (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()" (click)="stepCollectionPhoto(1); $event.stopPropagation()"><mat-icon aria-hidden="true">chevron_right</mat-icon></button>
             </div>
           }
-          <app-photo-face-layer
+          <app-photo-face-layer #faceOverlay
             [path]="p.path"
             [imageWidth]="p.image_width"
             [imageHeight]="p.image_height"
@@ -363,16 +366,39 @@ function inDetectedSet(photo: Photo): boolean {
             [focusPersonIds]="focusPersonIds()"
             (changed)="refreshPeople(p.path)" />
           <app-person-face-menu [path]="p.path" [canEdit]="auth.isEdition()" (changed)="onPersonMenuChanged(p.path)" />
-          <app-photo-object-layer
+          <app-photo-object-layer #objectOverlay
             [path]="p.path"
             [imageWidth]="p.image_width"
             [imageHeight]="p.image_height"
             [transform]="zoom.transform()"
             [revision]="objectsRevision()" />
+          @if (faceOverlay.canRetry() || objectOverlay.canRetry()) {
+            <div class="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col items-center gap-1">
+              @for (option of [
+                { layer: faceOverlay, label: I18N.photo_detail.retry_face_boxes },
+                { layer: objectOverlay, label: I18N.photo_detail.retry_object_boxes },
+              ]; track option.label) {
+                @if (option.layer.canRetry()) {
+                  <div role="alert">
+                    <button type="button"
+                      class="pointer-events-auto min-h-6 rounded-full bg-[var(--mat-sys-error-container)] px-3 py-1 text-center text-xs text-[var(--mat-sys-on-error-container)] underline"
+                      (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()" (click)="option.layer.retry()">
+                      {{ option.label | translate }}
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          }
         </div>
-          <div data-image-readout class="flex shrink-0 items-center gap-1 border-t border-[var(--facet-image-rule)] bg-[var(--facet-image-chrome)] px-4 py-1 text-[var(--facet-image-ink)] cursor-auto" role="presentation" (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()">
-            <app-rendition-readout class="flex-1" [state]="displayedRendition()" [pending]="sourceRendition().phase === 'loading'" [attemptFailed]="sourceRendition().phase === 'failed'" [failureLabel]="I18N.photo_detail.rendition.source_failed" [scale]="zoom.scale()" [minimumScale]="1" [maximumScale]="zoom.maximumScale" (zoomStep)="zoom.zoomStep($event)" (fit)="zoom.reset()" (retry)="retryFullImage()" />
-            <app-context-help [label]="I18N.gallery.compare.rendition.sources" [keys]="[I18N.photo_detail.rendition.note]" [iconOnly]="true" />
+          <div data-image-readout [class]="readoutPreferences.visible()
+            ? 'flex shrink-0 items-center gap-1 border-t border-[var(--facet-image-rule)] bg-[var(--facet-image-chrome)] px-4 py-1 text-[var(--facet-image-ink)] cursor-auto'
+            : 'absolute bottom-2 right-2 z-10 w-40 max-w-[calc(100%_-_1rem)] rounded bg-black/80 px-2 py-1 text-white shadow cursor-auto'"
+            role="presentation" (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()">
+            <app-rendition-readout class="flex-1" [showInfo]="readoutPreferences.visible()" [state]="displayedRendition()" [pending]="sourceRendition().phase === 'loading'" [attemptFailed]="sourceRendition().phase === 'failed'" [failureLabel]="I18N.photo_detail.rendition.source_failed" [scale]="zoom.scale()" [minimumScale]="1" [maximumScale]="zoom.maximumScale" (zoomStep)="zoom.zoomStep($event)" (fit)="zoom.reset()" (retry)="retryFullImage()" />
+            @if (readoutPreferences.visible()) {
+              <app-context-help [label]="I18N.gallery.compare.rendition.sources" [keys]="[I18N.photo_detail.rendition.note]" [iconOnly]="true" />
+            }
           </div>
         </div>
 
@@ -386,6 +412,12 @@ function inDetectedSet(photo: Photo): boolean {
                     <mat-option [value]="name">{{ name | categoryLabel }}</mat-option>
                   }
                 </mat-select>
+                @if (explainerLoadFailed()) {
+                  <p role="alert" class="mt-1 text-xs text-[var(--mat-sys-on-error-container)]">
+                    {{ I18N.errors.server_error | translate }}
+                    <button type="button" class="underline" (click)="loadExplainerCategories()">{{ I18N.gallery.load_error.retry | translate }}</button>
+                  </p>
+                }
                 <mat-hint>{{ I18N.photo.category_override.target_category_hint | translate }}</mat-hint>
               </mat-form-field>
               @if (explainerTargetCategory(); as target) {
@@ -731,6 +763,7 @@ export class PhotoDetailComponent extends PhotoDetailBase implements OnInit {
   private readonly keymap = inject(KeyboardMappingService);
   private readonly stacks = inject(PhotoStackService);
   private readonly mapSource = inject(MapSourcePreferences);
+  protected readonly readoutPreferences = inject(PhotoReadoutPreferences);
   private readonly stackNavigator = viewChild(StackNavigatorComponent);
   private readonly faceLayer = viewChild(PhotoFaceLayerComponent);
   private readonly personMenu = viewChild(PersonFaceMenuComponent);
@@ -872,6 +905,7 @@ export class PhotoDetailComponent extends PhotoDetailBase implements OnInit {
   // Category explainer ("why isn't this photo classified as X?")
   protected readonly explainerCategories = signal<string[]>([]);
   protected readonly explainerTargetCategory = signal<string | null>(null);
+  protected readonly explainerLoadFailed = signal(false);
 
   // Face boxes: off, on hover, or always shown. Remembered per browser.
   protected readonly faceBoxMode = signal<FaceBoxMode>(readFaceBoxMode());
@@ -1616,8 +1650,9 @@ export class PhotoDetailComponent extends PhotoDetailBase implements OnInit {
   }
 
   protected async onPersonMenuChanged(path: string): Promise<void> {
-    if (!this.destroyRef.destroyed && this.photo()?.path === path) {
-      await this.faceLayer()?.load(path);
+    const faceLayer = this.faceLayer();
+    if (!this.destroyRef.destroyed && this.photo()?.path === path && faceLayer?.path() === path) {
+      await faceLayer.retry();
     }
     await this.refreshPeople(path);
   }
@@ -1816,9 +1851,14 @@ export class PhotoDetailComponent extends PhotoDetailBase implements OnInit {
 
   protected loadExplainerCategories(): void {
     if (this.explainerCategories().length === 0) {
+      this.explainerLoadFailed.set(false);
       firstValueFrom(this.api.get<{ categories: { name: string }[] }>('/config/category_priorities'))
         .then(res => this.explainerCategories.set(res.categories.map(c => c.name)))
-        .catch(() => this.explainerCategories.set([]));
+        .catch(() => {
+          // An empty dropdown with a disabled save gives the user nothing to
+          // do: surface the failure with a retry instead.
+          this.explainerLoadFailed.set(true);
+        });
     }
   }
 
