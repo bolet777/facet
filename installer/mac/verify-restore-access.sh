@@ -157,6 +157,19 @@ _assert "code without the access route is refused" test "$old_rc" -eq 4
 _assert "incompatible code writes nothing" test ! -e "$ROOT/old-code-dest"
 _assert "incompatible code message keeps the gate" grep -q "n'est pas désactivée" "$ROOT/old-code.err"
 
+incomplete="$ROOT/incomplete-snap"
+cp -R "$SNAP" "$incomplete"
+rm -f "$incomplete/COMPLETE"
+set +e
+bash "$SCRIPT_DIR/restore-snapshot.sh" \
+  --snapshot "$incomplete" --root "$ROOT/incomplete-dest" --code "$CODE" --bundle "$protected" \
+  >/dev/null 2>"$ROOT/incomplete.err"
+incomplete_rc=$?
+set -e
+_assert "incomplete snapshot is refused" test "$incomplete_rc" -eq 2
+_assert "incomplete snapshot writes nothing" test ! -e "$ROOT/incomplete-dest"
+_assert "incomplete snapshot is named" grep -q 'publication non terminée' "$ROOT/incomplete.err"
+
 historical="$REAL_HOME/.local/share/facet/app-backups/Facet.app.functional-20261129121022-60f79c22"
 if [[ -d "$historical" ]]; then
   set +e

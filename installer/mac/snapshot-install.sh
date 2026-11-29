@@ -21,10 +21,13 @@ Options:
   --client-dist DIR
                  Copie ce client compilé. Défaut : <code>/client/dist s'il existe.
 
-La base est copiée par l'API de sauvegarde SQLite (journaux WAL compris).
-Le venv n'est pas copié : s'il est celui du clone, pip freeze est enregistré
-comme recette de reconstruction. Les fichiers de clé et de configuration
-sont copiés en mode 0600 et ne sont pas affichés.
+La base est copiée par l'API de sauvegarde SQLite, depuis une connexion neuve
+(pas celle qui tient une transaction). Les commits du journal WAL sont inclus,
+les transactions ouvertes non. Si la copie n'avance plus pendant
+FACET_SNAPSHOT_STALL_SEC secondes (défaut 20), elle est abandonnée.
+Un échec n'écrit pas --dest : le dossier n'existe qu'après publication,
+avec le fichier COMPLETE. Le venv n'est pas copié. Les clés et la
+configuration sont copiées en mode 0600 et ne sont pas affichées.
 EOF
 }
 
@@ -85,9 +88,11 @@ case "$DEST" in
 esac
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/facet-snapshot.XXXXXX")"
+INCOMING=""
 cleanup() {
   local rc=$?
   [[ -n "${STAGE:-}" && -d "$STAGE" ]] && rm -rf "$STAGE"
+  [[ -n "${INCOMING:-}" && -d "$INCOMING" ]] && rm -rf "$INCOMING"
   exit "$rc"
 }
 trap cleanup EXIT
@@ -116,16 +121,46 @@ db_version=""
 db_bytes="0"
 if [[ -f "$DB_PATH" ]]; then
   python3 - "$DB_PATH" "$STAGE/database/library.db" "$STAGE/database/meta.txt" <<'PY'
-import sqlite3, sys
+import os, sqlite3, sys, time
 src_path, dst_path, meta_path = sys.argv[1], sys.argv[2], sys.argv[3]
-src = sqlite3.connect(src_path)
+stall = float(os.environ.get("FACET_SNAPSHOT_STALL_SEC", "20"))
+# A new connection. backup() on the connection that already holds the write
+# transaction makes sqlite3_backup_step return SQLITE_LOCKED, and CPython
+# retries that forever. A separate connection reads the committed pages.
+src = sqlite3.connect(src_path, timeout=1)
 dst = sqlite3.connect(dst_path)
+last_remaining = None
+last_change = time.monotonic()
+error = None
+
+def progress(status, remaining, total):
+    global last_remaining, last_change
+    del status, total
+    if remaining != last_remaining:
+        last_remaining = remaining
+        last_change = time.monotonic()
+    elif time.monotonic() - last_change >= stall:
+        raise TimeoutError(
+            "sqlite backup made no progress for %.0fs; nothing was published" % stall
+        )
+
 try:
-    src.backup(dst)
+    src.backup(dst, pages=64, progress=progress)
     version = src.execute("PRAGMA user_version").fetchone()[0]
+    check = dst.execute("PRAGMA integrity_check").fetchone()[0]
+    if check != "ok":
+        raise RuntimeError("sqlite backup failed integrity_check")
+except Exception as exc:
+    error = exc
 finally:
     dst.close()
     src.close()
+if error is not None:
+    try:
+        os.remove(dst_path)
+    except OSError:
+        pass
+    raise error
 with open(meta_path, "w", encoding="utf-8") as fh:
     fh.write(f"method=sqlite-backup-api\nuser_version={version}\n")
 PY
@@ -233,10 +268,27 @@ Non garanti
 - un bundle qui ne transmet pas FACET_ACCESS_KEY : le restaurer laisserait la protection inactive. restore-snapshot.sh le refuse.
 EOF
 
+printf '1\n' >"$STAGE/COMPLETE"
 chmod 700 "$STAGE"
 mkdir -p "$(dirname "$DEST")"
-mv "$STAGE" "$DEST"
+INCOMING="$(dirname "$DEST")/.facet-snapshot.incoming.$$"
+if ! mv "$STAGE" "$INCOMING"; then
+  rm -rf "$INCOMING"
+  INCOMING=""
+  die "publication interrompue, destination non créée"
+fi
 STAGE=""
+if [[ ! -f "$INCOMING/COMPLETE" || ! -f "$INCOMING/MANIFEST.txt" || ! -f "$INCOMING/database/meta.txt" ]]; then
+  rm -rf "$INCOMING"
+  INCOMING=""
+  die "sauvegarde incomplète, destination non créée"
+fi
+mv "$INCOMING" "$DEST"
+INCOMING=""
 trap - EXIT
 chmod 700 "$DEST"
+if [[ ! -f "$DEST/COMPLETE" ]]; then
+  rm -rf "$DEST"
+  die "sauvegarde incomplète, destination retirée"
+fi
 echo "Sauvegarde écrite (manifeste sans secret): $DEST"

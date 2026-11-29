@@ -11,7 +11,8 @@ Ce document ne déclenche pas de retour arrière. Il décrit la sauvegarde histo
 | Dans le dossier | Restauration |
 |-----------------|--------------|
 | `git/HEAD` et `git/code.tar` | Arbre commité exact. Le travail non commité n’y est pas. |
-| `database/library.db` | Base au moment de la sauvegarde, via l’API SQLite (WAL inclus, transaction ouverte exclue). |
+| `database/library.db` | Base au moment de la sauvegarde, via l’API SQLite (WAL inclus, transaction ouverte exclue). Connexion distincte de celle qui écrit. |
+| `COMPLETE` | Présent seulement si la publication s’est terminée. Sans lui, la restauration est refusée et aucun dossier n’est écrit. |
 | `config/` et `secrets/access.key` | Fichiers copiés, mode `0600`. Jamais affichés, jamais commités. |
 | `client/dist` | Client compilé, s’il existait. |
 | `bundle/` | Bundle copié, s’il a été passé. |

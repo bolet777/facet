@@ -68,7 +68,8 @@ fi
 
 [[ -n "$SNAP" && -n "$ROOT" && -n "$CODE" && -n "$BUNDLE" ]] \
   || refuse 2 "--snapshot, --root, --code et --bundle sont obligatoires"
-[[ -f "$SNAP/MANIFEST.txt" ]] || refuse 2 "sauvegarde incomplète: MANIFEST.txt absent"
+[[ -f "$SNAP/COMPLETE" && -f "$SNAP/MANIFEST.txt" ]] \
+  || refuse 2 "sauvegarde incomplète: publication non terminée. Rien n'a été écrit."
 [[ -d "$CODE" ]] || refuse 2 "code introuvable"
 [[ -f "$CODE/api/access_key.py" ]] \
   || refuse 4 "Restauration refusée: ce code n'a pas api/access_key.py. La route /api/access manquerait. Aucune clé n'est retirée et la protection n'est pas désactivée."

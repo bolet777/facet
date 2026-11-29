@@ -86,9 +86,13 @@ printf 'built-client\n' >"$CODE/client/dist/marker.txt"
 mkdir -p "$ROOT/Fake.app/Contents"
 printf 'bundle\n' >"$ROOT/Fake.app/Contents/Info.plist"
 
+started="$(date +%s)"
 bash "$SCRIPT_DIR/snapshot-install.sh" \
   --root "$LIB" --dest "$SNAP" --code "$CODE" --bundle "$ROOT/Fake.app" \
   >"$ROOT/stdout.txt"
+elapsed="$(( $(date +%s) - started ))"
+_assert "real snapshot returns while a writer holds the database" test "$elapsed" -lt 20
+_assert "writer was still alive during that snapshot" kill -0 "$writer"
 
 cp "$LIB/data/library.db" "$ROOT/main-only.db"
 if python3 - "$ROOT/main-only.db" <<'PY'
@@ -123,6 +127,7 @@ _assert "client marker copied" test "$(cat "$SNAP/client/dist/marker.txt")" = "b
 _assert "bundle copied" test -f "$SNAP/bundle/Fake.app/Contents/Info.plist"
 _assert "venv not copied" test ! -d "$SNAP/venv"
 _assert "database method recorded" grep -q 'method=sqlite-backup-api' "$SNAP/database/meta.txt"
+_assert "published snapshot is marked complete" test -f "$SNAP/COMPLETE"
 
 if python3 - "$SNAP/database/library.db" <<'PY'
 import sqlite3, sys
@@ -158,6 +163,96 @@ noroot_rc=$?
 set -e
 _assert "missing --root is refused" test "$noroot_rc" -ne 0
 _assert "script did not read a home config" test ! -e "$HOME/.config/facet/install.env"
+
+set +e
+bash "$SCRIPT_DIR/snapshot-install.sh" --root "$LIB" --dest "$ROOT/missing-bundle" \
+  --code "$CODE" --bundle "$ROOT/no-such.app" >"$ROOT/missing.out" 2>"$ROOT/missing.err"
+missing_rc=$?
+set -e
+_assert "missing bundle is refused" test "$missing_rc" -ne 0
+_assert "missing bundle creates no destination" test ! -e "$ROOT/missing-bundle"
+_assert "missing bundle is not announced as written" _lacks "Sauvegarde écrite" "$ROOT/missing.out"
+_assert "missing bundle leaves no incoming directory" \
+  bash -c '! compgen -G "$1"/.facet-snapshot.incoming.* >/dev/null' _ "$ROOT"
+
+LIBBAD="$ROOT/library-unreadable"
+mkdir -p "$LIBBAD/data" "$LIBBAD/config"
+cp "$LIB/config/scoring_config.json" "$LIBBAD/config/scoring_config.json"
+printf 'not-a-database\n' >"$LIBBAD/data/library.db"
+chmod 000 "$LIBBAD/data/library.db"
+cat >"$LIBBAD/install.env" <<EOF
+FACET_INSTALL_ROOT="$LIBBAD"
+FACET_CODE="$CODE"
+DB_PATH="$LIBBAD/data/library.db"
+FACET_CONFIG="$LIBBAD/config/scoring_config.json"
+EOF
+set +e
+bash "$SCRIPT_DIR/snapshot-install.sh" --root "$LIBBAD" --dest "$ROOT/unreadable-snap" \
+  --code "$CODE" >"$ROOT/unreadable.out" 2>"$ROOT/unreadable.err"
+unreadable_rc=$?
+set -e
+chmod 600 "$LIBBAD/data/library.db" || true
+_assert "unreadable database is refused" test "$unreadable_rc" -ne 0
+_assert "unreadable database creates no destination" test ! -e "$ROOT/unreadable-snap"
+_assert "unreadable database is not announced as written" _lacks "Sauvegarde écrite" "$ROOT/unreadable.out"
+
+LIBLOCK="$ROOT/library-locked"
+mkdir -p "$LIBLOCK/data" "$LIBLOCK/config"
+cp "$LIB/config/scoring_config.json" "$LIBLOCK/config/scoring_config.json"
+cat >"$LIBLOCK/install.env" <<EOF
+FACET_INSTALL_ROOT="$LIBLOCK"
+FACET_CODE="$CODE"
+DB_PATH="$LIBLOCK/data/library.db"
+FACET_CONFIG="$LIBLOCK/config/scoring_config.json"
+EOF
+# DELETE + EXCLUSIVE makes backup_step return BUSY. CPython retries that
+# forever unless the progress callback aborts. WAL does not: a second
+# connection can finish, which the first snapshot already covers.
+python3 - "$LIBLOCK/data/library.db" <<'PY' &
+import sqlite3, sys, time
+db = sys.argv[1]
+hold = sqlite3.connect(db)
+hold.execute("PRAGMA journal_mode=DELETE")
+hold.execute("CREATE TABLE photos (name TEXT)")
+hold.execute("INSERT INTO photos VALUES ('kept')")
+hold.commit()
+hold.execute("BEGIN EXCLUSIVE")
+hold.execute("INSERT INTO photos VALUES ('open')")
+open(db + ".locked", "w").close()
+time.sleep(30)
+hold.rollback()
+PY
+locker=$!
+for _ in $(seq 1 50); do
+  [[ -f "$LIBLOCK/data/library.db.locked" ]] && break
+  sleep 0.05
+done
+set +e
+FACET_SNAPSHOT_STALL_SEC=2 bash "$SCRIPT_DIR/snapshot-install.sh" \
+  --root "$LIBLOCK" --dest "$ROOT/locked-snap" --code "$CODE" \
+  >"$ROOT/locked.out" 2>"$ROOT/locked.err" &
+snap_pid=$!
+locked_hung=0
+for _ in $(seq 1 40); do
+  if ! kill -0 "$snap_pid" 2>/dev/null; then
+    break
+  fi
+  sleep 0.25
+done
+if kill -0 "$snap_pid" 2>/dev/null; then
+  locked_hung=1
+  kill "$snap_pid" 2>/dev/null || true
+fi
+wait "$snap_pid" 2>/dev/null
+locked_rc=$?
+set -e
+kill "$locker" 2>/dev/null || true
+wait "$locker" 2>/dev/null || true
+_assert "busy backup does not hang the real snapshot" test "$locked_hung" -eq 0
+_assert "busy backup is refused" test "$locked_rc" -ne 0
+_assert "busy backup creates no destination" test ! -e "$ROOT/locked-snap"
+_assert "busy backup is not announced as written" _lacks "Sauvegarde écrite" "$ROOT/locked.out"
+_assert "busy backup names the stalled copy" grep -q 'no progress' "$ROOT/locked.err"
 
 if [[ "$FAIL" -ne 0 ]]; then
   echo "$FAIL failed, $PASS passed" >&2
