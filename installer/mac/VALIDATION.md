@@ -26,7 +26,9 @@ Ces scripts **ne remplacent pas** un essai dans Facet.app. Ils ne valident pas l
 Lancement typique :
 
 ```bash
+bash installer/mac/verify-launcher-config.sh
 bash installer/mac/verify-launcher-isolated.sh
+bash installer/mac/verify-webview-repro.sh   # WKWebView réel, bundle temporaire, sans bibliothèque
 bash installer/mac/verify-launcher-webview.sh
 bash installer/mac/verify-launcher-library.sh 1000   # optionnel, bibliothèque locale
 ```

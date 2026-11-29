@@ -124,6 +124,8 @@ launch-facet.sh run | app | open | stop | status
 **Automatisés** (lanceur / cycle de vie — pas de validation pixel WKWebView) :
 
 ```bash
+bash installer/mac/verify-launcher-config.sh
+bash installer/mac/verify-webview-repro.sh   # bundle temporaire, ne quitte pas l'app installée
 bash installer/mac/verify-launcher-isolated.sh
 bash installer/mac/verify-launcher-webview.sh
 bash installer/mac/verify-launcher.sh            # install.env courant

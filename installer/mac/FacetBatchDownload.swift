@@ -152,11 +152,14 @@ final class FacetBatchDownloadCoordinator {
         assert(Thread.isMainThread)
         let items = runItems
         let directory = runDirectory
+        if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_CANCEL"] == "1", index >= 1 {
+            cancelled = true
+        }
         if cancelled || index >= items.count || directory == nil {
             tearDownAndSummarize()
             return
         }
-        guard let webView = webView, let directory else {
+        guard let webView = webView else {
             tearDownAndSummarize()
             return
         }
@@ -239,6 +242,11 @@ final class FacetBatchDownloadCoordinator {
         )
         if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
             fputs("[FacetBatch] REPRO_SUMMARY \(summary)\n", stderr)
+            fflush(stderr)
+            webView?.evaluateJavaScript(
+                "window.__facetBatchDone && window.__facetBatchDone()",
+                completionHandler: nil
+            )
             return
         }
         showTerminalAlert(

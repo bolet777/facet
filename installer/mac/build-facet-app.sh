@@ -105,7 +105,7 @@ cat >"$DEST/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key>
   <string>Facet</string>
   <key>CFBundleIdentifier</key>
-  <string>ca.bolet777.facet.viewer</string>
+  <string>${FACET_BUNDLE_ID:-ca.bolet777.facet.viewer}</string>
   <key>CFBundleName</key>
   <string>Facet</string>
   <key>CFBundlePackageType</key>

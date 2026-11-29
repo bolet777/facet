@@ -594,6 +594,18 @@ final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
                 completionHandler(dest)
                 return
             }
+            if let dir = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_DIR"]?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !dir.isEmpty,
+               ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
+                let folder = URL(fileURLWithPath: dir, isDirectory: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let dest = folder.appendingPathComponent(suggestedFilename)
+                fputs("[FacetBatch] REPRO_SAVED \(dest.path)\n", stderr)
+                fflush(stderr)
+                completionHandler(dest)
+                return
+            }
             let panel = NSSavePanel()
             panel.nameFieldStringValue = suggestedFilename
             panel.canCreateDirectories = true
@@ -655,6 +667,23 @@ final class FacetDownloadHandler: NSObject, WKDownloadDelegate {
     /// Enregistrement demandé par le pont JS (`facetSaveBlob`) pour CSV / manifestes construits côté client.
     func savePickedUserData(_ data: Data, suggestedFilename: String) {
         DispatchQueue.main.async {
+            if let dir = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_DIR"]?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !dir.isEmpty,
+               ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
+                let folder = URL(fileURLWithPath: dir, isDirectory: true)
+                let dest = folder.appendingPathComponent(suggestedFilename)
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try data.write(to: dest)
+                    fputs("[FacetBatch] REPRO_SAVED \(dest.path)\n", stderr)
+                    fflush(stderr)
+                } catch {
+                    fputs("[FacetBatch] REPRO_FAIL \(suggestedFilename)\n", stderr)
+                    fflush(stderr)
+                }
+                return
+            }
             let panel = NSSavePanel()
             panel.nameFieldStringValue = suggestedFilename
             panel.canCreateDirectories = true

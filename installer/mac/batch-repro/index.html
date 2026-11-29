@@ -5,31 +5,66 @@
   <title>Facet batch repro</title>
 </head>
 <body>
-  <h1>Repro téléchargement groupé</h1>
+  <h1>Repro téléchargement</h1>
   <p id="status">Initialisation…</p>
   <script>
-    const origin = window.location.origin;
-    const items = [
+    const params = new URLSearchParams(location.search);
+    const mode = params.get('mode') || 'batch';
+    const origin = location.origin;
+    const batch = [
       { url: origin + '/api/download?path=photo-a.jpg', filename: 'photo-a.jpg' },
       { url: origin + '/api/download?path=photo-b.jpg', filename: 'photo-b.jpg' },
       { url: origin + '/api/download?path=photo-c.jpg', filename: 'photo-c.jpg' },
     ];
-    function setStatus(t) { document.getElementById('status').textContent = t; }
+    function setStatus(text) {
+      document.getElementById('status').textContent = text;
+      document.title = text;
+    }
     function fireBatch() {
       const bridge = window.webkit?.messageHandlers?.facetBatchDownload;
       if (!bridge) {
-        setStatus('facetBatchDownload absent (pas Facet.app WKWebView)');
+        setStatus('missing-bridge');
         return;
       }
-      setStatus('postMessage lot…');
-      bridge.postMessage({ items });
+      bridge.postMessage({ items: batch });
     }
-    if (window.__FACET_MAC_WEBVIEW__) {
-      setStatus('WKWebView Facet — lancement auto dans 800 ms');
-      setTimeout(fireBatch, 800);
-    } else {
-      setStatus('Ouvrez cette URL dans Facet.app (FACET_BATCH_REPRO=1)');
+    function fireSingle() {
+      if (typeof window.__facetMacBatchFrame !== 'function') {
+        setStatus('missing-frame');
+        return;
+      }
+      window.__facetMacBatchFrame(origin + '/api/download?path=photo-a.jpg');
+      setStatus('single-sent');
     }
+    function fireCsv() {
+      const bridge = window.webkit?.messageHandlers?.facetSaveBlob;
+      if (!bridge) {
+        setStatus('missing-blob');
+        return;
+      }
+      bridge.postMessage({ filename: 'export.csv', base64: btoa('name,value\nalpha,1\n') });
+      setStatus('csv-sent');
+    }
+    let second = false;
+    window.__facetBatchDone = function () {
+      if (mode === 'twice' && !second) {
+        second = true;
+        setStatus('second-batch');
+        setTimeout(fireBatch, 250);
+        return;
+      }
+      setStatus('done-' + mode);
+    };
+    function start() {
+      if (!window.__FACET_MAC_WEBVIEW__) {
+        setStatus('not-webview');
+        return;
+      }
+      if (mode === 'single') fireSingle();
+      else if (mode === 'csv') fireCsv();
+      else fireBatch();
+    }
+    setTimeout(start, 400);
   </script>
 </body>
 </html>
