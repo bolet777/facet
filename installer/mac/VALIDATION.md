@@ -55,7 +55,7 @@ Les deux scripts qui font `stop` sur le viewer configuré, et la lecture de la b
 
 ## Vérifications manuelles — validées (install. Cyril)
 
-Date : après correctifs téléchargement WKWebView (nov. 2026). Le 29/11/2026, sur l’application installée depuis `f7df6b5d`, seule la galerie a été confirmée. Les autres lignes de cette section n’ont pas été refaites ce jour-là.
+Date : après correctifs téléchargement WKWebView (nov. 2026). Le 29/11/2026, sur l’application installée depuis `f7df6b5d`, seule la galerie a été confirmée. Les autres lignes de cette section n’ont pas été refaites ce jour-là. Les contrôles faits sur l’application installée depuis `47c1f4fe` sont dans [Mise en service du 29/11/2026](#mise-en-service-du-29112026-commit-47c1f4fe).
 
 | Scénario | Résultat |
 |----------|----------|
@@ -68,6 +68,43 @@ Date : après correctifs téléchargement WKWebView (nov. 2026). Le 29/11/2026, 
 | **Téléchargement d’une photo (fiche)** | Panneau Enregistrer ; fichier correct dans Téléchargements (ou chemin choisi) ; galerie intacte |
 
 *Non couvert par les scripts CI ci-dessus : crash Auto Layout, fenêtre vide après orphelin — corrigés et confirmés manuellement.*
+
+### Mise en service du 29/11/2026 (commit `47c1f4fe`)
+
+Installation de `47c1f4fe` dans `/Applications/Facet.app` (`rebuild-deploy-mac.sh --skip-install` : venv et client déjà cohérents avec le code, rien n’a été réinstallé ni recompilé). Le commit embarqué dans `Info.plist` est `47c1f4fe`.
+
+**Tests manuels effectués par l’utilisateur** (application installée, bibliothèque réelle) :
+
+| Scénario | Résultat |
+|----------|----------|
+| Galerie après connexion | Les photos s’affichent |
+| Téléchargement de trois photos | Fichiers enregistrés et ouvrables |
+| Cmd+Q | L’application quitte |
+| Relance depuis le Dock | L’application se relance |
+
+**Contrôles automatisés et scriptés de la mise en service** (réalisés par l’agent, sans interface graphique) :
+
+- Sauvegarde préalable `pre-launcher-20261129-164955` (`snapshot-install.sh`, dossier de sauvegardes hors dépôt ; son chemin personnel n’est pas reproduit ici) : `COMPLETE`, manifeste, `PRAGMA integrity_check` à `ok`, `user_version` 1, clé et configuration en mode 0600, bundle accepté par `restore-snapshot.sh --check-bundle`.
+- Bundle installé : commit embarqué `47c1f4fe`, identifiant `ca.bolet777.facet.viewer`, scripts du lanceur identiques à ceux du dépôt, icône identique.
+- Blocage du lancement pendant une bascule incomplète : le lanceur installé refuse de démarrer (code 1, ligne `start refused` dans le journal), essayé dans un clone, une racine et un port temporaires. Aucun journal de panne n’a été créé dans l’installation réelle.
+- Serveur relancé avec la configuration existante : 403 sans clé d’accès, 200 avec ; un second `open` réutilise le même processus et le même serveur ; la sortie propre arrête l’application et son serveur et libère le port.
+- `install.env`, la configuration et la clé d’accès sont inchangés (hash identique avant et après). Le schéma et `user_version` sont identiques à la sauvegarde.
+
+Les tests manuels ci-dessus ne rejouent pas ces contrôles, et inversement : les scripts ne voient ni le rendu WKWebView ni les fichiers enregistrés.
+
+**Écritures dans la base pendant cette mise en service.** L’intervention n’a pas été entièrement sans écriture. Après le démarrage du viewer, le fichier de la base différait de la sauvegarde sur 5 pages sur environ 242 000 (133 octets) : l’en-tête SQLite et la table `stats_cache`, un cache dérivé. Les clés `color_hue_buckets`, `color_temps`, `metric_ranges` et `pending_render_count` ont été réécrites dans la même seconde. Aucune photo, aucun schéma, aucune configuration et aucun mot de passe n’est concerné. L’appel précis qui a déclenché ces écritures n’est pas isolé : les appels de vérification faits à ce moment-là (statistiques, comptages, options de filtre) et le chargement de l’interface par l’application étaient simultanés. Le viewer ajoute aussi `-wal` et `-shm` à côté de la base pendant qu’il tourne.
+
+**Contrôles futurs « sans modification de la bibliothèque ».** Ne pas appeler les routes qui écrivent dans `stats_cache`, même en simple lecture côté client :
+
+| Route | Clé écrite |
+|-------|------------|
+| `GET /api/config` (appelée par l’interface à chaque démarrage) | `pending_render_count` |
+| `GET /api/filter_options/colors` | `color_temps`, `color_hue_buckets` |
+| `GET /api/filter_options/metric_ranges` | `metric_ranges` |
+| `GET /api/updates/check` | `update_check` |
+| Routes de scènes, de groupes de similarité et de couvertures d’albums intelligents | `scenes_*`, `similarity_groups_*`, clés de couverture |
+
+Les contrôles qui ne doivent rien écrire se limitent à `GET /api/access` (403 sans clé), au code HTTP de `/` et à l’état du port ; ils n’ouvrent pas l’interface. Charger la galerie dans Facet.app ou un navigateur rafraîchit ces clés : le noter comme une écriture attendue, pas comme une anomalie. Pour prouver qu’une bibliothèque est inchangée, comparer les tables de données (`photos`, `faces`, `persons`, `user_preferences`) à la sauvegarde plutôt que la somme de contrôle du fichier, qui change dès que le viewer tourne.
 
 ---
 
