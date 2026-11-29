@@ -927,6 +927,7 @@ LIBRARY_JOB_ARGS = (
     'generate_captions',
     'import_lightroom',
     'import_sidecars',
+    'import_digikam_tags',
     'optimize_weights',
     'recompute_average',
     'recompute_blinks',
@@ -968,7 +969,7 @@ LIBRARY_JOB_ARGS = (
 # Any other library job must refuse --dry-run before dispatch, locking, schema
 # upgrades or model loading. Include file/config writers that are not DB jobs.
 _LIBRARY_PREVIEW_ARGS = frozenset({
-    'detect_junk', 'detect_moments', 'import_sidecars',
+    'detect_junk', 'detect_moments', 'import_sidecars', 'import_digikam_tags',
     'recompute_junk', 'recompute_moments', 'recompute_silhouette',
 })
 MUTATING_NO_DRY_RUN_FLAGS = tuple(sorted(
@@ -4383,6 +4384,73 @@ def main():
             " preview" if args.dry_run else "", sidecar_naming, stats['updated'], stats['unchanged'],
             stats['missing'], stats['skipped'], stats['ambiguous'], stats['naming_mismatch'], stats['full_ignored'],
             stats['basename_ignored'], stats['conflicts'], stats['legacy_review_warnings'],
+        )
+        exit()
+
+    if args.import_digikam_tags:
+        from config_resolve import load_resolved
+        from db.digikam import parse_root_prefix_map
+        from processing.digikam_import import digikam_catalogs_from_config, import_digikam_tags
+        root = None if args.import_digikam_tags == 'all' else args.import_digikam_tags
+        catalog_id = args.digikam_catalog_id
+        db_path = args.digikam_db
+        label = catalog_id or ''
+        prefix_map: dict[str, str] = {}
+        if args.digikam_root_map:
+            prefix_map = parse_root_prefix_map(args.digikam_root_map)
+        config = load_resolved(args.config) if args.config else {}
+        for entry in digikam_catalogs_from_config(config):
+            if catalog_id and entry.get('id') != catalog_id:
+                continue
+            if not catalog_id:
+                catalog_id = entry.get('id')
+            label = entry.get('label') or catalog_id or label
+            if not db_path and entry.get('db_path'):
+                db_path = entry['db_path']
+            if entry.get('album_root_prefixes'):
+                prefix_map = {**parse_root_prefix_map(entry['album_root_prefixes']), **prefix_map}
+        if not catalog_id or not db_path:
+            logger.error("--import-digikam-tags requires --digikam-catalog-id and --digikam-db "
+                         "(or a matching entry in scoring_config digikam.catalogs)")
+            sys.exit(1)
+        try:
+            if args.dry_run:
+                connection = closing(sqlite3.connect(Path(args.db).resolve().as_uri() + '?mode=ro', uri=True))
+            else:
+                init_database(args.db)
+                connection = get_connection(args.db)
+            with connection as conn:
+                if args.dry_run:
+                    conn.row_factory = sqlite3.Row
+                else:
+                    conn.execute('BEGIN IMMEDIATE')
+                stats = import_digikam_tags(
+                    conn,
+                    catalog_id=catalog_id,
+                    catalog_label=label,
+                    digikam_db_path=db_path,
+                    root_prefix_map=prefix_map,
+                    dry_run=args.dry_run,
+                    reconcile=args.reconcile_digikam_tags,
+                    scope_root=root,
+                )
+                if not args.dry_run:
+                    conn.commit()
+        except (sqlite3.Error, OSError) as exc:
+            if not args.dry_run:
+                raise
+            logger.error("DigiKam import preview failed: %s", exc)
+            sys.exit(1)
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        if stats.get('error'):
+            sys.exit(1)
+        logger.info(
+            "DigiKam tag import%s: +%s kept=%s -%s missing_in_facet=%s",
+            " preview" if args.dry_run else "",
+            stats.get('would_add', stats.get('added', 0)),
+            stats.get('would_keep', 0),
+            stats.get('would_remove', stats.get('removed', 0)),
+            stats.get('missing_in_facet', 0),
         )
         exit()
 

@@ -410,6 +410,19 @@ Configuration:
                         help='Import ratings/labels/tags, Facet decisions and manual GPS from XMP sidecars back into the DB '
                              '(optional: limit to a path subtree; default: all photos). Add --dry-run for a read-only '
                              'JSON preview using an existing database')
+    export_group.add_argument('--import-digikam-tags', type=str, nargs='?', const='all', metavar='PATH',
+                        help='Import tag assignments from a digiKam SQLite catalog into Facet for photos already indexed '
+                             '(optional: limit to a path subtree; default: all in-scope matches). Add --dry-run for a '
+                             'read-only JSON preview. Requires --digikam-catalog-id and --digikam-db (or a configured catalog)')
+    export_group.add_argument('--digikam-catalog-id', type=str, default=None, metavar='ID',
+                        help='Stable catalog identity for --import-digikam-tags (unique across digiKam databases on this Facet install)')
+    export_group.add_argument('--digikam-db', type=str, default=None, metavar='FILE',
+                        help="Path to digiKam's digikam4.db opened read-only for --import-digikam-tags")
+    export_group.add_argument('--digikam-root-map', type=str, default=None, metavar='JSON',
+                        help='JSON map of digiKam album-root specificPath to Facet absolute paths for --import-digikam-tags')
+    export_group.add_argument('--reconcile-digikam-tags', action='store_true',
+                        help='With --import-digikam-tags (apply only): remove Facet digiKam assignments absent from the catalog '
+                             'read (never touches AI or manual tags). Forbidden with --dry-run')
     export_group.add_argument('--sidecar-naming', choices=('full', 'basename', 'auto'), default=None,
                         help='With --import-sidecars (apply or preview): full (default) reads <image.ext>.xmp or '
                              '<image.ext>.facet.xmp; basename reads <image>.xmp; auto refuses '

@@ -1525,6 +1525,8 @@ def init_database(db_path='photo_scores_pro.db', build_photo_indexes=True):
         ))
         from db.keyword_hierarchy import create_keyword_hierarchy_schema
         create_keyword_hierarchy_schema(conn)
+        from db.digikam import create_digikam_schema
+        create_digikam_schema(conn)
 
         # Create photo_objects (user-marked labelled boxes; side table, survives rescans)
         conn.execute(_build_create_table_sql('photo_objects', PHOTO_OBJECTS_COLUMNS))
