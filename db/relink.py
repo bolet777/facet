@@ -33,6 +33,8 @@ _PLAIN_REFS = {
     ('stack_suggestion_dismissals', 'photo_path'),
     ('photo_keyword_nodes', 'photo_path'),
     ('keyword_assignment_deletions', 'photo_path'),
+    ('photo_digikam_tag_assignments', 'photo_path'),
+    ('digikam_assignment_tombstones', 'photo_path'),
     # An AI edit's own path: no foreign key, since the link is recorded before the edit is scanned.
     ('photo_ai_edits', 'edit_path'),
 }
@@ -43,6 +45,11 @@ _NON_ASSET_PATHS = {
     ('photos', 'path'), ('photos_fts', 'path'), ('scan_failures', 'path'),
     ('photo_keyword_nodes', 'imported_path'),
     ('keyword_assignment_deletions', 'path_key'),
+    # digiKam's SQLite catalog file on disk, not a photo asset link.
+    ('digikam_catalog_sources', 'db_path'),
+    # Hierarchical tag path labels inside the connector, not filesystem paths.
+    ('digikam_tag_definitions', 'display_path'),
+    ('photo_digikam_tag_assignments', 'display_path'),
 }
 
 # Organization history owns these tables outside db.schema's column catalog.

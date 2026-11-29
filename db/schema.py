@@ -1055,6 +1055,19 @@ FACE_REVIEW_FEEDBACK_INDEXES = [
     ('idx_face_review_feedback_person', 'face_review_feedback', 'person_id'),
 ]
 
+from db.digikam import (  # noqa: E402
+    DIGIKAM_ASSIGNMENT_TOMBSTONES_COLUMNS,
+    DIGIKAM_CATALOG_SOURCES_COLUMNS,
+    DIGIKAM_TAG_DEFINITIONS_COLUMNS,
+    PHOTO_DIGIKAM_TAG_ASSIGNMENTS_COLUMNS,
+)
+
+DIGIKAM_INDEXES = [
+    ('idx_digikam_tag_definitions_catalog_name', 'digikam_tag_definitions', 'catalog_id, name_key'),
+    ('idx_digikam_tag_definitions_parent', 'digikam_tag_definitions', 'catalog_id, parent_path_key'),
+    ('idx_photo_digikam_tags_catalog_path', 'photo_digikam_tag_assignments', 'catalog_id, path_key, photo_path'),
+]
+
 ALL_INDEX_GROUPS = [
     INDEXES,
     PHOTO_TAGS_INDEXES,
@@ -1075,6 +1088,7 @@ ALL_INDEX_GROUPS = [
     FACE_UPDATE_INDEXES,
     FACE_REVIEW_FEEDBACK_INDEXES,
     MCP_TOKENS_INDEXES,
+    DIGIKAM_INDEXES,
 ]
 
 # Sticky per-photo scoring context / category override — a side table, not

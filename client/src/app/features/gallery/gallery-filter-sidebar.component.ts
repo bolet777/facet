@@ -174,6 +174,7 @@ export const UNIT_PANEL: Record<string, string> = {
   person_id: 'persons', faces_need_names: 'persons',
   date_from: 'date', date_to: 'date', no_capture_date: 'date',
   type: 'content', tag: 'content', keyword_branch: 'content', tag_groups: 'tag_rules',
+  tag_provenance: 'content', digikam_catalog: 'content', digikam_tag_path: 'content',
   composition_pattern: COMPOSITION_SECTION,
   camera: 'equipment', lens: 'equipment',
   review_status: 'refine', favorites_only: 'refine', is_monochrome: 'refine', show_rejected: 'refine',
