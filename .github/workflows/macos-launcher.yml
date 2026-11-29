@@ -27,10 +27,11 @@ jobs:
       - uses: actions/checkout@v7
       - name: Path and access-key checks
         run: bash installer/mac/verify-launcher-config.sh
-      - name: Snapshot, restore, and update guard
+      - name: Snapshot, restore, and update
         run: |
           bash installer/mac/verify-snapshot.sh
           bash installer/mac/verify-restore-access.sh
+          bash installer/mac/verify-update-integration.sh
           bash installer/mac/verify-update-guard.sh
       - name: Build a temporary WKWebView bundle
         run: bash installer/mac/build-facet-app.sh "${RUNNER_TEMP}/Facet.app"

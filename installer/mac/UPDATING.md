@@ -24,17 +24,46 @@ Le viewer lit `viewer.py` et `client/dist` dans `FACET_CODE`. On ne fusionne pas
 
 S’il y a des modifications locales, les conserver (commit sur une branche, ou les laisser en place). `prepare-update.sh` et `switch-update.sh` s’arrêtent sans rien extraire ni fusionner. Ils ne lancent pas `git reset`, `git checkout --` ni `git clean`.
 
-La récupération des références distantes ne change pas les fichiers servis. La préparation extrait le commit dans un worktree séparé, lance la vérification, et construit le client là si `client/` ou `i18n/` diffère. Un échec efface ce worktree. Le clone en service et son viewer restent en place.
+La récupération des références distantes ne change pas les fichiers servis. La préparation crée un worktree détaché **au HEAD actuel du fork** (`FACET_CODE`, avec l'intégration macOS) et y fusionne l'amont (`upstream/master` par défaut). Le résultat est donc un descendant du commit servi : il contient l'intégration du fork et les changements amont, et `switch-update.sh` peut l'avancer en fast-forward. Ce n'est pas un checkout de `upstream/master`, qui n'a pas notre intégration et dont l'historique diverge.
 
-`--dest` ne doit pas exister. Un échec l’efface. Après une bascule réussie, il n’est plus là non plus.
+Le worktree reçoit ensuite la vérification (`verify-launcher-config.sh` du résultat, ou `--verify-cmd`) et la construction du client si `client/` ou `i18n/` diffère du commit servi. `master` n'est pas déplacé, rien n'est poussé, ni vers `upstream` ni vers `origin`.
+
+| Situation | Résultat | Code |
+|-----------|----------|------|
+| L'amont est déjà dans le clone servi | « Rien à intégrer », aucun worktree | 0 |
+| Fusion propre, vérification et construction réussies | worktree + reçu `<dest>.ready` | 0 |
+| Échec de vérification ou de construction (fusion propre) | worktree effacé, aucun reçu, donc aucune bascule | 1 |
+| Historiques sans ancêtre commun | refusé, rien n'est laissé | 1 |
+| Conflit de fusion | **worktree conservé, fusion en cours**, `<dest>.pending`, aucun reçu | 3 |
+| Modifications locales dans le clone servi | rien n'est extrait | 2 |
+
+`--dest` ne doit pas exister. Après une bascule réussie, il n'est plus là non plus.
+
+### En cas de conflit
+
+Le clone servi n'a pas changé et son viewer tourne toujours. Le script liste les fichiers en conflit. Résolvez-les dans le worktree (`cd <dest>`, éditer, `git add`), puis :
+
+```bash
+bash installer/mac/prepare-update.sh --code "$FACET_CODE" --dest "$HOME/.local/share/facet/update-worktree" --continue
+```
+
+`--continue` refuse tant qu'un fichier reste en conflit (il le nomme et ne touche à rien), conclut la fusion, relance la vérification et la construction, puis écrit le reçu. Si cette vérification échoue après une résolution manuelle, le worktree et votre résolution **restent** : corrigez et relancez `--continue`. Seul `--abort` efface un worktree en conflit ou résolu à la main :
+
+```bash
+bash installer/mac/prepare-update.sh --code "$FACET_CODE" --dest "$HOME/.local/share/facet/update-worktree" --abort
+```
+
+Si le clone servi a avancé entre-temps, `--continue` refuse : recommencez avec `--abort`, puis une nouvelle préparation.
+
+Limite : une préparation en conflit ne sert à rien tant qu'elle n'est pas résolue. Elle n'est pas auto-résolue, et aucune stratégie `-X ours/theirs` n'est appliquée. La fusion a besoin d'une identité git (`user.name`, `user.email`) ; sans elle elle échoue sans conflit et le worktree est effacé.
+
+Pas de rebase de `master` déjà publié. Pas de `git pull upstream`. Pas de `git push` à cette étape. `installer/mac` et `merge/upstream-v131` sont des références historiques. Ne pas y commiter.
 
 ```bash
 bash installer/mac/prepare-update.sh \
   --code "$FACET_CODE" \
   --dest "$HOME/.local/share/facet/update-worktree"
 ```
-
-Pas de rebase de `master` déjà publié. Pas de `git pull upstream`. Pas de `git push` à cette étape. `installer/mac` et `merge/upstream-v131` sont des références historiques. Ne pas y commiter.
 
 ## Basculer ensuite
 
@@ -61,6 +90,7 @@ Ils ne font pas `pkill` sur Facet et n’écrivent pas dans `/Applications`.
 | `bash installer/mac/verify-snapshot.sh` | Sauvegarde d’une bibliothèque fictive, base SQLite incluse. |
 | `bash installer/mac/verify-restore-access.sh` | Restauration fictive. Refuse un bundle qui n’ouvre pas la protection. |
 | `bash installer/mac/verify-access-webview.sh` | Galerie de test dans une WKWebView temporaire. Fenêtre de test, pas l’app installée. |
+| `bash installer/mac/verify-update-integration.sh` | Dépôts fork et amont temporaires : fusion indépendante, conflit récupérable, échec de vérification ou de construction, historiques sans ancêtre commun, bascule du résultat en fast-forward. Ne vise pas le port 5001. |
 | `bash installer/mac/verify-update-guard.sh` | Clone et viewer temporaires : modifications locales, échec de construction, bascule. Ne vise pas le port 5001. |
 | `(cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')` | Tests Angular de téléchargement. Compile les sources. Ne produit pas le `dist` servi par l’app. |
 | `bash installer/mac/verify-webview-repro.sh` | Lots, annulation, fichier unique et CSV dans un bundle temporaire (autre identifiant). Fenêtres de test, pas l’app installée. |

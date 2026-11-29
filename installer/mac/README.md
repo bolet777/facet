@@ -130,12 +130,13 @@ bash installer/mac/verify-launcher-config.sh
 bash installer/mac/verify-snapshot.sh
 bash installer/mac/verify-restore-access.sh
 bash installer/mac/verify-access-webview.sh      # WKWebView temporaire, autre identifiant
+bash installer/mac/verify-update-integration.sh  # fork + amont temporaires
 bash installer/mac/verify-update-guard.sh        # clone et viewer temporaires
 bash installer/mac/verify-webview-repro.sh
 bash installer/mac/verify-launcher-isolated.sh   # second viewer, base /tmp, port 58997
 ```
 
-`switch-update.sh` arrête le viewer du `--root` qu’on lui donne, puis fait un fast-forward. `prepare-update.sh` ne l’arrête pas. Ni l’un ni l’autre ne vise `/Applications/Facet.app`. Le parcours complet est dans [UPDATING.md](UPDATING.md).
+`switch-update.sh` arrête le viewer du `--root` qu’on lui donne, puis fait un fast-forward. `prepare-update.sh` ne l’arrête pas : il fusionne l’amont dans un worktree au HEAD du fork. Ni l’un ni l’autre ne vise `/Applications/Facet.app`. Le parcours complet est dans [UPDATING.md](UPDATING.md).
 
 Celles-ci arrêtent ou lisent l’installation en service. Ne pas les lancer pour une simple vérification de code :
 

@@ -220,12 +220,12 @@ git -C "$ROOT/orphan" push -q origin HEAD:refs/heads/side
 ORPHAN="$(git -C "$ROOT/orphan" rev-parse HEAD)"
 git -C "$CODE" fetch -q upstream side
 _assert "fetch while serving keeps HEAD" test "$(git -C "$CODE" rev-parse HEAD)" = "$BASE"
-bash "$SCRIPT_DIR/prepare-update.sh" --code "$CODE" --dest "$ROOT/wt-orphan" \
-  --commit "$ORPHAN" --verify-cmd "test -f README" >/dev/null
-_assert "non-fast-forward switch is refused" _status 1 \
-  bash "$SCRIPT_DIR/switch-update.sh" --code "$CODE" --prepared "$ROOT/wt-orphan" --root "$LIB"
-_assert "non-fast-forward switch keeps the server" test "$(server_pid)" = "$PID"
-_assert "non-fast-forward switch keeps HEAD" test "$(git -C "$CODE" rev-parse HEAD)" = "$BASE"
+_assert "an unrelated history cannot be integrated" _status 1 \
+  bash "$SCRIPT_DIR/prepare-update.sh" --code "$CODE" --dest "$ROOT/wt-orphan" \
+    --commit "$ORPHAN" --verify-cmd "test -f README"
+_assert "unrelated history leaves no worktree" test ! -e "$ROOT/wt-orphan"
+_assert "unrelated history keeps the server" test "$(server_pid)" = "$PID"
+_assert "unrelated history keeps HEAD" test "$(git -C "$CODE" rev-parse HEAD)" = "$BASE"
 
 printf 'again\n' >"$CODE/local-note.txt"
 _assert "switch refuses local modifications" _status 2 \
@@ -257,6 +257,18 @@ LIB2="$ROOT/library-foreign"
 CODE2="$(physical "$ROOT/code-foreign")"
 write_library "$LIB2" "$CODE2" "$PORT2"
 git -C "$CODE2" fetch -q origin master
+# A preparation made before the served clone gained a commit of its own no longer descends from it.
+bash "$SCRIPT_DIR/prepare-update.sh" --code "$CODE2" --dest "$ROOT/wt-stale" \
+  --commit "$TARGET" --verify-cmd "test -f marker.txt" >/dev/null
+printf 'local\n' >"$CODE2/local-fork.txt"
+git -C "$CODE2" add local-fork.txt
+git -C "$CODE2" commit -q -m "fork: local commit"
+FORK2="$(git -C "$CODE2" rev-parse HEAD)"
+_assert "non-fast-forward switch is refused" _status 1 \
+  bash "$SCRIPT_DIR/switch-update.sh" --code "$CODE2" --prepared "$ROOT/wt-stale" --root "$LIB2"
+_assert "non-fast-forward switch keeps HEAD" test "$(git -C "$CODE2" rev-parse HEAD)" = "$FORK2"
+git -C "$CODE2" worktree remove --force "$ROOT/wt-stale"
+rm -f "$ROOT/wt-stale.ready"
 bash "$SCRIPT_DIR/prepare-update.sh" --code "$CODE2" --dest "$ROOT/wt-foreign" \
   --commit "$TARGET" --verify-cmd "test -f viewer.py" >/dev/null
 python3 - "$PORT2" <<'PY' &
@@ -287,7 +299,7 @@ _assert "foreign listener is up" kill -0 "$FOREIGN_PID"
 _assert "foreign listener blocks the switch" _status 1 \
   bash "$SCRIPT_DIR/switch-update.sh" --code "$CODE2" --prepared "$ROOT/wt-foreign" --root "$LIB2"
 _assert "foreign listener is still alive" kill -0 "$FOREIGN_PID"
-_assert "foreign listener keeps the old commit" test "$(git -C "$CODE2" rev-parse HEAD)" = "$BASE"
+_assert "foreign listener keeps the old commit" test "$(git -C "$CODE2" rev-parse HEAD)" = "$FORK2"
 
 _assert "prepare does not reset or clean" _lacks_file 'git (reset|clean)|git checkout --' \
   "$SCRIPT_DIR/prepare-update.sh"
