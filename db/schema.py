@@ -1055,12 +1055,40 @@ FACE_REVIEW_FEEDBACK_INDEXES = [
     ('idx_face_review_feedback_person', 'face_review_feedback', 'person_id'),
 ]
 
-from db.digikam import (  # noqa: E402
-    DIGIKAM_ASSIGNMENT_TOMBSTONES_COLUMNS,
-    DIGIKAM_CATALOG_SOURCES_COLUMNS,
-    DIGIKAM_TAG_DEFINITIONS_COLUMNS,
-    PHOTO_DIGIKAM_TAG_ASSIGNMENTS_COLUMNS,
-)
+# DigiKam catalog connector (side tables; create_digikam_schema in db.digikam).
+DIGIKAM_CATALOG_SOURCES_COLUMNS = [
+    ('catalog_id', 'TEXT NOT NULL'),
+    ('label', 'TEXT NOT NULL'),
+    ('db_path', 'TEXT NOT NULL DEFAULT \'\''),
+    ('root_prefix_map', 'TEXT NOT NULL DEFAULT \'{}\''),
+    ('updated_at', 'TEXT DEFAULT (datetime(\'now\'))'),
+]
+
+DIGIKAM_TAG_DEFINITIONS_COLUMNS = [
+    ('catalog_id', 'TEXT NOT NULL'),
+    ('path_key', 'TEXT NOT NULL'),
+    ('digi_tag_id', 'INTEGER NOT NULL'),
+    ('name', 'TEXT NOT NULL'),
+    ('name_key', 'TEXT NOT NULL'),
+    ('parent_path_key', 'TEXT'),
+    ('display_path', 'TEXT NOT NULL'),
+]
+
+PHOTO_DIGIKAM_TAG_ASSIGNMENTS_COLUMNS = [
+    ('photo_path', 'TEXT NOT NULL REFERENCES photos(path) ON DELETE CASCADE ON UPDATE CASCADE'),
+    ('catalog_id', 'TEXT NOT NULL'),
+    ('path_key', 'TEXT NOT NULL'),
+    ('display_path', 'TEXT NOT NULL'),
+    ('digi_tag_id', 'INTEGER NOT NULL'),
+    ('synced_at', 'TEXT NOT NULL DEFAULT (datetime(\'now\'))'),
+]
+
+DIGIKAM_ASSIGNMENT_TOMBSTONES_COLUMNS = [
+    ('photo_path', 'TEXT NOT NULL'),
+    ('catalog_id', 'TEXT NOT NULL'),
+    ('path_key', 'TEXT NOT NULL'),
+    ('created_at', 'TEXT NOT NULL DEFAULT (datetime(\'now\'))'),
+]
 
 DIGIKAM_INDEXES = [
     ('idx_digikam_tag_definitions_catalog_name', 'digikam_tag_definitions', 'catalog_id, name_key'),
