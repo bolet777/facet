@@ -11,7 +11,7 @@ Objectif : coquille **maintenable** dans un fork (`installer/mac`), réconciliab
 | Brique | Statut |
 |--------|--------|
 | Scripts lanceur (`facet-env.sh`, `launch-facet.sh`, …) | Fonctionnels ; chemins via `install.env` |
-| `build-facet-app.sh` | Compile Swift + copie scripts dans `~/Applications/Facet.app` |
+| `build-facet-app.sh` | Compile Swift + copie scripts vers une destination explicite (temporaire) ; installation via `rebuild-deploy-mac.sh` → `/Applications/Facet.app` |
 | `FACET_UI=browser\|webview` | Défaut `browser` ; webview validé sur install de référence |
 | Tests bash | Voir [VALIDATION.md](VALIDATION.md) |
 | Doc mise à jour | [UPDATING.md](UPDATING.md), [README.md](README.md) |
@@ -57,7 +57,7 @@ Référence fonctionnelle webview : commit **`604aa785`**.
 - [ ] Signer le binaire : `codesign --deep --force --options runtime --sign "Developer ID Application: …" Facet.app`
 - [ ] Entitlements minimaux : client réseau (localhost + liens externes ouverts dans le navigateur système) ; pas d’accès fichiers arbitraires si sandbox un jour
 - [ ] **Notarisation** : `notarytool submit` + stapler
-- [ ] Premier DMG ou zip notarisé : `.app` + `Quit Facet.command` + README une page
+- [ ] Premier DMG ou zip notarisé : `.app` + `Quit Facet.command` (à côté de l'app, dans `/Applications`) + README une page
 
 Sans signature : Gatekeeper bloque ou avertit sur les machines tierces — acceptable seulement en interne.
 
@@ -90,4 +90,4 @@ upstream/master  ──merge──►  installer/mac (fork)
 
 - App Store / sandbox stricte
 - Installateur PKG
-- Mise à jour auto de l’app (Sparkle) — `git pull` + `build-facet-app.sh` suffit pour les early adopters techniques
+- Mise à jour auto de l’app (Sparkle) — `git pull` + `bash rebuild-deploy-mac.sh` suffit pour les early adopters techniques

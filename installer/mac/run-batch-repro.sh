@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT="${FACET_BATCH_REPRO_PORT:-18765}"
 DEST="${FACET_BATCH_REPRO_DIR:-$(mktemp -d /tmp/facet-batch-repro.XXXXXX)}"
-FACET_APP="${FACET_APP:-$HOME/Applications/Facet.app}"
+FACET_APP="${FACET_APP:-/Applications/Facet.app}"
 LOG="/tmp/facet-batch-repro-$$.log"
 ERR="/tmp/facet-batch-repro-$$.stderr"
 

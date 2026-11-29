@@ -12,8 +12,8 @@ Validation détaillée : [VALIDATION.md](VALIDATION.md) — distribution à tier
 1. Dossier bibliothèque (`data/`, `config/`, `logs/`).
 2. `cp installer/mac/install.env.example …/Facet/install.env`
 3. `~/.config/facet/install.env` avec `FACET_INSTALL_ROOT="/chemin/vers/Facet"`
-4. `bash installer/mac/build-facet-app.sh` → `~/Applications/Facet.app` + `Quit Facet.command` (icône : `installer/mac/Facet.png` → `Facet.icns`)
-5. Glisser **Facet.app** dans le Dock.
+4. `bash rebuild-deploy-mac.sh` → **`/Applications/Facet.app`** (unique installation habituelle) + `/Applications/Quit Facet.command` (icône : `installer/mac/Facet.png` → `Facet.icns`). `build-facet-app.sh` ne déploie plus : il construit vers une destination explicite, normalement temporaire, et refuse `/Applications` comme `~/Applications`.
+5. Glisser **`/Applications/Facet.app`** dans le Dock.
 
 ## Reconstruction et installation (`rebuild-deploy-mac.sh`)
 
@@ -22,9 +22,9 @@ Pour reconstruire et réinstaller **cette** application WKWebView (celle de
 courant — sans aucun `git pull` / merge / push ni changement de branche :
 
 ```bash
-bash rebuild-deploy-mac.sh           # → /Applications/Facet.app
+bash rebuild-deploy-mac.sh           # → /Applications/Facet.app (commande principale)
 bash rebuild-deploy-mac.sh --open    # idem, puis lance l'application
-bash rebuild-deploy-mac.sh --dest ~/Applications/Facet.app
+bash rebuild-deploy-mac.sh --migrate # idem + retire une ancienne copie ~/Applications
 ```
 
 Le script, lançable depuis n'importe quel dossier, enchaîne :
@@ -51,16 +51,22 @@ Le script, lançable depuis n'importe quel dossier, enchaîne :
    les bundles dans un parent non inscriptible (typiquement `/Applications`),
    jamais pour compiler.
 
-**Ambiguïté `/Applications` ↔ `~/Applications`** : si l'autre emplacement
-canonique contient déjà cette application, le script explique la migration et,
-après une installation réussie, ne la supprime qu'avec `--migrate` (ou
-confirmation interactive). À défaut, il s'arrête avant de modifier quoi que ce
-soit. Astuce pour valider le parcours sans toucher aux installations
-canoniques : `bash rebuild-deploy-mac.sh --dest /tmp/Facet-test/Facet.app`
-(destination temporaire : l'application en cours n'est ni quittée ni remplacée,
-et `Quit Facet.command` n'est pas détourné). Options utiles : `--skip-client`
-(transmis à `install.sh`) et `--skip-install` (itérations rapides, venv et
-client supposés à jour).
+**Ambiguïté `/Applications` ↔ `~/Applications`** : l'installation habituelle
+unique est `/Applications/Facet.app`. Si l'ancien emplacement `~/Applications`
+contient encore cette application, le script explique la migration et, après
+une installation réussie **et vérifiée**, ne la retire qu'avec `--migrate` (ou
+confirmation interactive) — en la **déplaçant vers une sauvegarde récupérable
+hors des dossiers Applications** (`~/.local/share/facet/app-backups/`, ou
+`$FACET_APP_BACKUP_DIR`), jamais en la détruisant. L'ancien raccourci
+`~/Applications/Quit Facet.command` est retiré vers la même sauvegarde ; le
+raccourci actif vit à côté de l'application : `/Applications/Quit Facet.command`.
+À défaut de `--migrate`, le script s'arrête avant de modifier quoi que ce soit.
+Astuce pour valider le parcours sans toucher aux installations canoniques :
+`bash rebuild-deploy-mac.sh --dest /tmp/Facet-test/Facet.app` (destination
+temporaire explicite : l'application en cours n'est ni quittée ni remplacée, et
+son `Quit Facet.command` va dans le dossier temporaire). Options utiles :
+`--skip-client` (transmis à `install.sh`) et `--skip-install` (itérations
+rapides, venv et client supposés à jour).
 
 Ne pas confondre avec `macos/build-app.sh`, qui construit l'**autre**
 application (`io.github.ncoevoet.facet`, DMG autonome) : `rebuild-deploy-mac.sh`
@@ -90,7 +96,7 @@ ne l'appelle jamais.
 | **Cmd+Q** sur Facet.app | Le binaire Swift du bundle envoie SIGINT/SIGTERM au lanceur bash → arrêt du `viewer.py` |
 | Clic Dock (app déjà ouverte) | `open` (navigateur) sans second serveur — `LSMultipleInstancesProhibited` |
 | `launch-facet.sh stop` ou `stop-facet.sh` | Idem, même si démarré via `.command` |
-| **Quit Facet.command** (~/Applications) | Appelle `stop` |
+| **Quit Facet.command** (/Applications, à côté de Facet.app) | Appelle `stop` |
 | Relance Facet.app → **Quitter Facet** | Arrêt puis fin de l’app |
 
 Mode **run** : le Terminal ne garde pas le serveur ; utiliser **stop** pour arrêter.
@@ -161,5 +167,5 @@ bash installer/mac/verify-launcher-webview.sh
 | `facet-process.sh` | Identité processus, état, stop |
 | `launch-facet.sh` | Orchestration |
 | `stop-facet.sh` | Raccourci stop |
-| `build-facet-app.sh` | Construit les apps |
+| `build-facet-app.sh` | Construit le bundle vers une destination explicite (temporaire) ; ne déploie pas — installation via `rebuild-deploy-mac.sh` (racine) |
 | `verify-launcher.sh` | Tests automatisés partiels |

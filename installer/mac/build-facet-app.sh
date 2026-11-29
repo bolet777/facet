@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
-# Build ~/Applications/Facet.app from installer/mac (reversible: delete the .app).
+# Construit le bundle WKWebView vers une destination EXPLICITE (normalement
+# temporaire). Ce script ne déploie pas : il n'écrit jamais dans /Applications
+# ni dans ~/Applications et ne crée aucun raccourci. L'installation passe par
+# rebuild-deploy-mac.sh (racine du dépôt), qui construit ici en temporaire,
+# vérifie le bundle, puis l'installe dans /Applications/Facet.app.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-DEST="${1:-$HOME/Applications/Facet.app}"
+if [[ $# -ne 1 || -z "${1:-}" ]]; then
+  echo "Usage: bash installer/mac/build-facet-app.sh <destination-explicite/Facet.app>" >&2
+  echo "  (normalement un emplacement temporaire ; pour installer : bash rebuild-deploy-mac.sh)" >&2
+  exit 2
+fi
+DEST="$1"
+case "$DEST" in
+  /Applications/Facet.app|"$HOME/Applications/Facet.app")
+    echo "Refus: $DEST est un emplacement d'installation, pas de construction." >&2
+    echo "  Construisez vers un temporaire, ou installez via : bash rebuild-deploy-mac.sh" >&2
+    exit 2
+    ;;
+esac
 MACOS="$DEST/Contents/MacOS"
 RES="$DEST/Contents/Resources"
 
@@ -21,16 +37,6 @@ chmod +x "$RES/launch-facet.sh"
 
 cp "$SCRIPT_DIR/stop-facet.sh" "$RES/"
 chmod +x "$RES/stop-facet.sh"
-
-cat >"$HOME/Applications/Quit Facet.command" <<QEOF
-#!/bin/zsh
-APP_RES="$DEST/Contents/Resources"
-if [[ -x "\$APP_RES/stop-facet.sh" ]]; then
-  exec "\$APP_RES/stop-facet.sh"
-fi
-exec "$SCRIPT_DIR/stop-facet.sh"
-QEOF
-chmod +x "$HOME/Applications/Quit Facet.command"
 
 if command -v swiftc >/dev/null 2>&1; then
   SWIFT_SOURCES=(
@@ -96,5 +102,5 @@ EOF
 
 cp "$SCRIPT_DIR/Facet.icns" "$RES/Facet.icns"
 cp "$SCRIPT_DIR/install.env.example" "$RES/install.env.example"
-echo "Facet.app → $DEST"
-echo "Configurez ~/.config/facet/install.env (FACET_INSTALL_ROOT) puis lancez l'app."
+echo "Facet.app (build seulement, non installé) → $DEST"
+echo "Pour installer dans /Applications/Facet.app : bash rebuild-deploy-mac.sh"

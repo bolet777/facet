@@ -121,17 +121,16 @@ Détection coquille : suffixe user-agent `FacetMacWebView` (défini dans `WKWebV
 
 ## Régressions rapides après changement code
 
-1. `bash installer/mac/build-facet-app.sh`
-2. `cd client && npx ng build` (si le client a changé)
-3. `bash installer/mac/verify-launcher-webview.sh`
-4. Lancement Dock : attente → galerie → téléchargement test → Cmd+Q → `launch-facet.sh status` → inactif
+1. `bash rebuild-deploy-mac.sh` (commande principale : rebuild + installation dans `/Applications/Facet.app` ; `build-facet-app.sh` seul ne déploie plus)
+2. `bash installer/mac/verify-launcher-webview.sh`
+3. Lancement Dock : attente → galerie → téléchargement test → Cmd+Q → `launch-facet.sh status` → inactif
 
 ### Lot (≥2 photos) — corrélation crash / journal
 
-Build diagnostic (stderr + symboles `-g`, dSYM dans `Facet.app/Contents/Facet.dSYM`) :
+Build diagnostic (stderr + symboles `-g`, dSYM dans `Facet.app/Contents/Facet.dSYM` du bundle construit) :
 
 ```bash
-FACET_DIAG_BATCH=1 bash installer/mac/build-facet-app.sh
+FACET_DIAG_BATCH=1 bash installer/mac/build-facet-app.sh /tmp/Facet-diag/Facet.app
 log stream --predicate 'subsystem == "ca.bolet777.facet.viewer" AND category == "BatchDownload"'
 ```
 
@@ -142,8 +141,8 @@ Progression lot par défaut : **titre de fenêtre** (`FACET_BATCH_PROGRESS=windo
 Repro contrôlée (même pont JS + WKDownload, sans bibliothèque) :
 
 ```bash
-FACET_DIAG_BATCH=1 bash installer/mac/build-facet-app.sh
-bash installer/mac/run-batch-repro.sh
+FACET_DIAG_BATCH=1 bash installer/mac/build-facet-app.sh /tmp/Facet-diag/Facet.app
+FACET_APP=/tmp/Facet-diag/Facet.app bash installer/mac/run-batch-repro.sh
 ```
 
 Sortie attendue : `RESULTAT: 3 fichiers OK` et jalons jusqu’à `summary saved=3`.

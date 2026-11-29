@@ -23,7 +23,12 @@ MAC_DIR="$REPO_ROOT/installer/mac"
 BUNDLE_ID="ca.bolet777.facet.viewer"   # celui de build-facet-app.sh (WKWebView)
 SYS_APP="/Applications/Facet.app"
 USER_APP="$HOME/Applications/Facet.app"
-QUIT_CMD="$HOME/Applications/Quit Facet.command"
+# Emplacement historique, uniquement détecté pour la migration (jamais une
+# destination implicite) :
+LEGACY_QUIT="$HOME/Applications/Quit Facet.command"
+# Sauvegardes récupérables des copies retirées, HORS dossiers Applications :
+BACKUP_DIR="${FACET_APP_BACKUP_DIR:-$HOME/.local/share/facet/app-backups}"
+MIGRATION_BACKUP=""
 
 DEST="$SYS_APP"
 OPEN_AFTER=0
@@ -40,14 +45,18 @@ Reconstruit (install.sh + application Swift WKWebView) et installe Facet.app.
 Aucune opération git : le code local courant est utilisé tel quel.
 
 Options:
-  --dest PATH        Destination du bundle (défaut: /Applications/Facet.app,
-                     ex. --dest ~/Applications/Facet.app)
+  --dest PATH        Destination du bundle (défaut: /Applications/Facet.app ;
+                     toute autre destination doit être explicite, ex.
+                     --dest /tmp/Facet-test/Facet.app)
   --open             Lance l'application installée à la fin
-  --migrate          Après une installation réussie, supprime l'autre copie
-                     canonique (/Applications ou ~/Applications) pour ne pas
-                     laisser deux Facet.app ambigus. Sans --migrate, un
-                     terminal interactif demande confirmation ; hors terminal,
-                     le script s'arrête et explique la migration.
+  --migrate          Après une installation réussie et vérifiée, retire
+                     l'autre copie canonique (/Applications ou ~/Applications)
+                     en la déplaçant vers une sauvegarde récupérable hors des
+                     dossiers Applications ($FACET_APP_BACKUP_DIR, défaut
+                     ~/.local/share/facet/app-backups), pour ne pas laisser
+                     deux Facet.app ambigus. Sans --migrate, un terminal
+                     interactif demande confirmation ; hors terminal, le
+                     script s'arrête et explique la migration.
   --skip-client      Transmis à install.sh : garde le client Angular actuel
   --skip-install     Ne lance pas install.sh (venv et client supposés à jour) ;
                      réservé aux itérations rapides et aux tests du script
@@ -87,6 +96,10 @@ case "$DEST" in
   *)  DEST="$PWD/$DEST" ;;
 esac
 DEST="${DEST%/}"
+# Le raccourci d'arrêt vit à côté de l'application installée (donc dans
+# /Applications pour l'installation habituelle), jamais implicitement dans
+# ~/Applications.
+QUIT_CMD="$(dirname "$DEST")/Quit Facet.command"
 
 # ---------------------------------------------------------------------------
 # Messages, état global et nettoyage
@@ -103,6 +116,7 @@ die()  { printf '\nErreur: %s\n' "$1" >&2; exit 1; }
 STAGE_ROOT=""        # dossier temporaire de construction (bundle stagé)
 BACKUP_PATH=""       # ancienne application, conservée le temps de la substitution
 QUIT_SAVED=""        # copie de sauvegarde de « Quit Facet.command »
+QUIT_ATTEMPTED=0     # l'écriture du raccourci final a été tentée (rollback)
 SUDO_DEST=0          # sudo requis pour écrire dans le parent de DEST
 SUDO_OTHER=0         # sudo requis pour supprimer l'autre copie (--migrate)
 SWAPPED=0            # le bundle stagé a été déplacé dans DEST
@@ -125,10 +139,10 @@ run_priv() { # run_priv USE_SUDO cmd...
   if [[ "$use_sudo" -eq 1 ]]; then sudo "$@"; else "$@"; fi
 }
 
-# « Quit Facet.command » : build-facet-app.sh le réécrit vers le bundle qu'on
-# lui demande de construire — ici le bundle temporaire, chemin sans lendemain.
-# On sauvegarde donc le fichier existant avant le build et on le réécrit (ou
-# on restaure l'original) une fois la destination finale connue.
+# « Quit Facet.command » vit à côté de l'application installée ($QUIT_CMD).
+# build-facet-app.sh ne l'écrit plus ; on le sauvegarde avant de le réécrire
+# (pour pouvoir le restaurer en cas de rollback) et on l'installe avec les
+# mêmes droits que le bundle (sudo uniquement si le parent l'exige).
 save_quit_cmd() {
   [[ -n "$STAGE_ROOT" ]] || return 0
   if [[ -e "$QUIT_CMD" || -L "$QUIT_CMD" ]]; then
@@ -137,17 +151,19 @@ save_quit_cmd() {
 }
 
 restore_quit_cmd() {
+  # Ne toucher au raccourci que si ce script a tenté de le réécrire :
+  # un rollback antérieur à cette écriture doit laisser l'existant intact.
+  [[ "$QUIT_ATTEMPTED" -eq 1 ]] || return 0
   if [[ -n "$QUIT_SAVED" && -f "$STAGE_ROOT/quit-facet.saved" ]]; then
-    mkdir -p "$(dirname "$QUIT_CMD")"
-    cp -p "$STAGE_ROOT/quit-facet.saved" "$QUIT_CMD"
+    run_priv "$SUDO_DEST" install -m 755 "$STAGE_ROOT/quit-facet.saved" "$QUIT_CMD"
   else
-    rm -f "$QUIT_CMD"
+    run_priv "$SUDO_DEST" rm -f "$QUIT_CMD"
   fi
 }
 
-write_final_quit_cmd() { # même contenu que celui écrit par build-facet-app.sh
-  mkdir -p "$(dirname "$QUIT_CMD")"
-  cat >"$QUIT_CMD" <<EOF
+write_final_quit_cmd() {
+  local tmp="$STAGE_ROOT/quit-facet.new"
+  cat >"$tmp" <<EOF
 #!/bin/zsh
 APP_RES="$DEST/Contents/Resources"
 if [[ -x "\$APP_RES/stop-facet.sh" ]]; then
@@ -155,7 +171,25 @@ if [[ -x "\$APP_RES/stop-facet.sh" ]]; then
 fi
 exec "$MAC_DIR/stop-facet.sh"
 EOF
-  chmod +x "$QUIT_CMD"
+  chmod +x "$tmp"
+  run_priv "$SUDO_DEST" install -m 755 "$tmp" "$QUIT_CMD"
+}
+
+# Ancien raccourci personnel de ~/Applications : il pointait vers la copie
+# retirée. Une fois la nouvelle installation validée (et l'ancienne copie
+# partie), on le retire vers la même sauvegarde récupérable plutôt que de le
+# laisser désigner un bundle absent. Jamais pour une destination temporaire.
+retire_legacy_quit_cmd() {
+  [[ "$DEST_IS_CANONICAL" -eq 1 ]] || return 0
+  [[ "$LEGACY_QUIT" != "$QUIT_CMD" ]] || return 0
+  [[ -e "$LEGACY_QUIT" || -L "$LEGACY_QUIT" ]] || return 0
+  mkdir -p "$BACKUP_DIR" || { warn "Impossible de créer $BACKUP_DIR : ancien raccourci laissé dans $LEGACY_QUIT"; return 0; }
+  local retired="$BACKUP_DIR/Quit Facet.command.retired-$(date +%Y%m%d%H%M%S)"
+  if mv -- "$LEGACY_QUIT" "$retired"; then
+    info "Ancien raccourci retiré : $LEGACY_QUIT → sauvegarde $retired (le raccourci actif est $QUIT_CMD)."
+  else
+    warn "Ancien raccourci non retiré : $LEGACY_QUIT (le raccourci actif est $QUIT_CMD)."
+  fi
 }
 
 rollback_install() {
@@ -338,18 +372,18 @@ if [[ -n "$OTHER_APP" ]]; then
     OTHER_APP=""
   elif [[ "$MIGRATE" -eq 0 ]]; then
     if [[ -t 0 ]]; then
-      printf '    Après une installation réussie dans %s, supprimer l’ancienne copie %s ? [o/N] ' "$DEST" "$OTHER_APP"
+      printf '    Après une installation réussie dans %s, retirer l’ancienne copie %s (sauvegarde hors dossiers Applications) ? [o/N] ' "$DEST" "$OTHER_APP"
       read -r answer || answer=""
       case "$answer" in
         o|O|oui|y|Y|yes) MIGRATE=1 ;;
-        *) die "migration refusée : relancez avec --migrate pour supprimer $OTHER_APP après installation, ou choisissez --dest $OTHER_APP pour la remplacer en place. Rien n'a été modifié." ;;
+        *) die "migration refusée : relancez avec --migrate pour retirer $OTHER_APP (sauvegarde dans $BACKUP_DIR) après installation, ou choisissez --dest $OTHER_APP pour la remplacer en place. Rien n'a été modifié." ;;
       esac
     else
-      die "deux installations possibles : relancez avec --migrate pour supprimer $OTHER_APP après une installation réussie dans $DEST, ou avec --dest $OTHER_APP pour la remplacer en place. Rien n'a été modifié."
+      die "deux installations possibles : relancez avec --migrate pour retirer $OTHER_APP (sauvegarde dans $BACKUP_DIR) après une installation réussie dans $DEST, ou avec --dest $OTHER_APP pour la remplacer en place. Rien n'a été modifié."
     fi
   fi
   if [[ -n "$OTHER_APP" && "$MIGRATE" -eq 1 ]]; then
-    info "Migration prévue : $OTHER_APP sera supprimée UNIQUEMENT après installation et vérification réussies dans $DEST."
+    info "Migration prévue : $OTHER_APP sera retirée UNIQUEMENT après installation et vérification réussies dans $DEST, vers une sauvegarde récupérable dans $BACKUP_DIR."
   fi
 fi
 
@@ -424,7 +458,8 @@ if [[ -n "$TARGET_BUNDLES" ]]; then
   # Serveur géré : même politique d'identité que le lanceur (stop refuse un
   # processus étranger ou d'une autre bibliothèque — on relaie son verdict).
   if [[ -x "$MAC_DIR/launch-facet.sh" ]]; then
-    if bash "$MAC_DIR/launch-facet.sh" stop; then
+    # FACET_LAUNCHER_QUIET : pas d'alerte modale osascript pendant un déploiement.
+    if FACET_LAUNCHER_QUIET=1 bash "$MAC_DIR/launch-facet.sh" stop; then
       info "Serveur géré arrêté (ou déjà inactif)."
     else
       die "le serveur géré n'a pas pu être arrêté proprement (voir ci-dessus ; un processus étranger sur le port ${CFG_PORT:-?} n'est jamais tué par le lanceur). Ancienne application préservée."
@@ -462,19 +497,14 @@ fi
 
 step "Construction de l'application WKWebView dans un emplacement temporaire"
 info "Bundle stagé : $STAGED_APP"
-save_quit_cmd
-# build-facet-app.sh fait « rm -rf DEST » AVANT de compiler : ne jamais lui
-# donner la destination finale. On construit dans le temporaire, on vérifie,
-# puis seulement on substitue.
+# build-facet-app.sh fait « rm -rf DEST » AVANT de compiler et refuse les
+# emplacements d'installation : ne jamais lui donner la destination finale.
+# On construit dans le temporaire, on vérifie, puis seulement on substitue.
+# Il n'écrit plus aucun raccourci : « Quit Facet.command » est installé par
+# ce script, à côté du bundle final, après vérification.
 if ! bash "$MAC_DIR/build-facet-app.sh" "$STAGED_APP"; then
-  restore_quit_cmd
   die "build-facet-app.sh a échoué (voir ci-dessus). Ancienne application préservée : rien n'a été installé dans $DEST."
 fi
-# Le build a réécrit « Quit Facet.command » vers le bundle temporaire :
-# on restaure l'original maintenant ; la version finale est écrite après
-# l'installation réussie (destinations canoniques uniquement). QUIT_SAVED
-# reste armé : un rollback ultérieur doit pouvoir restaurer cet original.
-restore_quit_cmd
 
 # ---------------------------------------------------------------------------
 # 4. Vérification du bundle stagé (structurelle : ni serveur, ni bibliothèque)
@@ -550,33 +580,44 @@ if ! verify_bundle "$DEST" "Bundle installé"; then
   die "le bundle installé ne passe pas la vérification. Ancienne application restaurée (ou conservée dans ${BACKUP_PATH:-—})."
 fi
 
-# « Quit Facet.command » ne pointe vers la destination finale que pour les
-# destinations canoniques ; une destination temporaire ne doit pas le détourner.
-if [[ "$DEST_IS_CANONICAL" -eq 1 ]]; then
-  # Sauvegarde à nouveau pour pouvoir restaurer en cas d'échec de migration.
-  save_quit_cmd
-  if ! write_final_quit_cmd; then
-    rollback_install
-    die "impossible d'écrire $QUIT_CMD. Ancienne application restaurée."
-  fi
-  info "« Quit Facet.command » mis à jour vers $DEST."
+# « Quit Facet.command » à côté du bundle installé, quelle que soit la
+# destination explicite (une destination temporaire reçoit donc le sien dans
+# son propre dossier, sans détourner celui de l'installation habituelle).
+save_quit_cmd
+QUIT_ATTEMPTED=1
+if ! write_final_quit_cmd; then
+  rollback_install
+  die "impossible d'écrire $QUIT_CMD. Ancienne application restaurée."
 fi
+info "« Quit Facet.command » installé : $QUIT_CMD"
 
-# Migration : suppression de l'autre copie seulement maintenant que la
-# nouvelle installation est vérifiée.
+# Migration : retrait de l'autre copie seulement maintenant que la nouvelle
+# installation est vérifiée. Elle n'est pas détruite : elle est déplacée vers
+# une sauvegarde récupérable HORS des dossiers Applications ($BACKUP_DIR).
 if [[ -n "$OTHER_APP" && "$MIGRATE" -eq 1 ]]; then
-  step "Migration : suppression de l'ancienne installation $OTHER_APP"
-  if [[ "$SUDO_OTHER" -eq 1 ]]; then
-    sudo -v || { warn "sudo refusé : $OTHER_APP n'a pas été supprimée. Supprimez-la manuellement pour lever l'ambiguïté : rm -rf \"$OTHER_APP\""; OTHER_APP=""; }
+  step "Migration : retrait de l'ancienne installation $OTHER_APP"
+  other_priv_ok=1
+  if [[ "$SUDO_OTHER" -eq 1 ]] && ! sudo -v; then
+    warn "sudo refusé pour retirer $OTHER_APP : elle est laissée en place, aucun retrait tenté."
+    other_priv_ok=0
   fi
-  if [[ -n "$OTHER_APP" ]]; then
-    if run_priv "$SUDO_OTHER" rm -rf -- "$OTHER_APP"; then
-      info "Ancienne copie supprimée : $OTHER_APP (une seule Facet.app WKWebView subsiste : $DEST)."
+  mkdir -p "$BACKUP_DIR" || warn "Impossible de créer le dossier de sauvegarde $BACKUP_DIR : ancienne copie laissée en place."
+  if [[ "$other_priv_ok" -eq 1 && -d "$BACKUP_DIR" ]]; then
+    MIGRATION_BACKUP="$BACKUP_DIR/Facet.app.retired-$(date +%Y%m%d%H%M%S)-$$"
+    if run_priv "$SUDO_OTHER" mv -- "$OTHER_APP" "$MIGRATION_BACKUP"; then
+      info "Ancienne copie retirée : $OTHER_APP → sauvegarde récupérable : $MIGRATION_BACKUP"
+      info "Une seule Facet.app WKWebView installée subsiste : $DEST. Pour revenir en arrière : mv \"$MIGRATION_BACKUP\" \"$OTHER_APP\" (après avoir retiré la nouvelle copie)."
       OTHER_APP=""
     else
-      warn "Échec de la suppression de $OTHER_APP : deux copies subsistent. Supprimez-la manuellement : rm -rf \"$OTHER_APP\""
+      warn "Échec du retrait de $OTHER_APP : deux copies subsistent. Retirez-la manuellement vers une sauvegarde, par ex. : mv \"$OTHER_APP\" \"$MIGRATION_BACKUP\""
+      MIGRATION_BACKUP=""
     fi
   fi
+fi
+# Ancien raccourci ~/Applications/Quit Facet.command, seulement si l'ancienne
+# copie est bien partie (ou absente) et que l'installation est canonique.
+if [[ -z "$OTHER_APP" ]]; then
+  retire_legacy_quit_cmd
 fi
 
 # Installation vérifiée : la copie de secours de l'ancienne version est soldée.
@@ -594,6 +635,10 @@ fi
 step "Terminé"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$DEST/Contents/Info.plist" 2>/dev/null || echo '?')"
 info "Application installée : $DEST (version $version, $BUNDLE_ID)"
+info "Raccourci d'arrêt : $QUIT_CMD"
+if [[ -n "$MIGRATION_BACKUP" ]]; then
+  info "Sauvegarde de l'ancienne copie (hors dossiers Applications) : $MIGRATION_BACKUP"
+fi
 info "Code reconstruit depuis : $REPO_ROOT (code local courant, aucun git pull/merge/push)"
 if [[ -n "$OTHER_APP" ]]; then
   warn "Il subsiste une autre copie : $OTHER_APP — pensez à la migration (--migrate) pour lever l'ambiguïté."

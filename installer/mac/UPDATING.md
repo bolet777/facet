@@ -10,17 +10,17 @@ git fetch upstream
 git merge upstream/master   # ou rebase sur votre branche installer/mac
 ```
 
-Puis, **si** le dépôt a changé côté dépendances Python ou client Angular :
+Puis, **si** le dépôt a changé côté dépendances Python, client Angular ou
+`installer/mac/` :
 
 ```bash
-bash install.sh             # ou install.sh --skip-client si seul le backend a bougé
+bash rebuild-deploy-mac.sh   # commande principale : install.sh + build temporaire
+                             # vérifié + installation dans /Applications/Facet.app
+                             # (--skip-client si seul le backend a bougé)
 ```
 
-Si `installer/mac/` a changé :
-
-```bash
-bash installer/mac/build-facet-app.sh
-```
+`build-facet-app.sh` seul ne déploie plus : il construit vers une destination
+explicite (normalement temporaire) et refuse `/Applications`/`~/Applications`.
 
 ## Quand un `git pull` seul ne suffit pas
 
@@ -30,7 +30,7 @@ bash installer/mac/build-facet-app.sh
 | `client/` modifié | `cd client && npm ci && npm run build` ou `install.sh` complet |
 | Migration `database.py` annoncée dans CHANGELOG | `venv/bin/python database.py` sur **votre** `DB_PATH` |
 | Nouveau modèle / profil VRAM | rescan ou commandes doc |
-| `installer/mac/` modifié | `build-facet-app.sh` |
+| `installer/mac/` modifié | `bash rebuild-deploy-mac.sh` (réinstalle dans `/Applications/Facet.app`) |
 | Conflit sur `scoring_config.json` dans le clone | **Ignorer** — votre config est dans `FACET_INSTALL_ROOT/config/` |
 
 ## Branche `installer/mac` (fork)
