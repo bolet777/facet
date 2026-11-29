@@ -1,72 +1,95 @@
 # Mettre à jour Facet sans perdre la bibliothèque macOS
 
-Données (`data/`, `config/`, `install.env`) vivent **hors** du clone git. Le code vit dans `FACET_CODE`.
+Données (`data/`, `config/`, `install.env`, `data/access.key`) vivent **hors** du clone git. Le code vit dans `FACET_CODE`. Le client servi est `client/dist` (non versionné). Le bundle `/Applications/Facet.app` embarque les scripts du lanceur figés au moment du build, puis lance `viewer.py` **dans le clone**.
 
-## Routine (souvent suffisante)
+Toutes les commandes ci-dessous partent de la racine du clone. Un test client est un sous-processus : il ne laisse pas le shell dans `client/`.
+
+Branche produit : `master`. Ne pas pousser vers `upstream`. Ne pousser `origin/master` qu’après les tests isolés et un contrôle manuel de la galerie.
+
+Retour arrière : [ROLLBACK.md](ROLLBACK.md). Restaurer seulement le `.app` ne suffit pas.
+
+## Avant de fusionner
 
 ```bash
 cd "$FACET_CODE"
-git checkout master
-git fetch upstream
-git merge upstream/master   # avance directe ; pas de rebase de master publié
+git status --porcelain
 ```
 
-Puis, **si** le dépôt a changé côté dépendances Python, client Angular ou
-`installer/mac/` :
-
-```bash
-bash rebuild-deploy-mac.sh   # commande principale : install.sh + build temporaire
-                             # vérifié + installation dans /Applications/Facet.app
-                             # (--skip-client si seul le backend a bougé)
-```
-
-`build-facet-app.sh` seul ne déploie plus : il construit vers une destination
-explicite (normalement temporaire) et refuse `/Applications`/`~/Applications`.
-
-## Quand un `git pull` seul ne suffit pas
-
-| Signal | Action |
-|--------|--------|
-| `requirements*.txt` / lockfiles modifiés | `bash install.sh` (recrée le venv si le script l’exige) |
-| `client/` modifié | `cd client && npm ci && npm run build` ou `install.sh` complet |
-| Migration `database.py` annoncée dans CHANGELOG | `venv/bin/python database.py` sur **votre** `DB_PATH` |
-| Nouveau modèle / profil VRAM | rescan ou commandes doc |
-| `installer/mac/` modifié | `bash rebuild-deploy-mac.sh` (réinstalle dans `/Applications/Facet.app`) |
-| Conflit sur `scoring_config.json` dans le clone | **Ignorer** — votre config est dans `FACET_INSTALL_ROOT/config/` |
-
-## Branche produit : `master`
-
-`master` du fork contient l’amont (`upstream/master`) et l’intégration WKWebView
-(`installer/mac/`). C’est la branche à mettre à jour et à publier.
-
-`installer/mac` et `merge/upstream-v131` restent des références historiques.
-Ne pas y reposer le travail courant, et ne pas les réécrire.
+S’il y a des modifications locales, les conserver (commit sur une branche, ou les laisser en place). Ne pas lancer `git reset`, `git checkout --` ni `git clean`. `git merge` refuse d’écraser un fichier modifié : régler ce conflit avant de continuer, sans jeter le travail.
 
 ```bash
 git checkout master
 git fetch upstream
 git merge upstream/master
-# conflits les plus probables : client téléchargements, CHANGELOG.md
+```
+
+Pas de rebase de `master` déjà publié. Pas de `git pull upstream`. Pas de `git push` à cette étape. Les conflits les plus probables sont les fichiers de téléchargement du client et `CHANGELOG.md`.
+
+`installer/mac` et `merge/upstream-v131` sont des références historiques. Ne pas y commiter.
+
+## Tests qui ne remplacent pas l’application installée
+
+Ils ne font pas `pkill` sur Facet et n’écrivent pas dans `/Applications`.
+
+| Commande | Effet |
+|----------|--------|
+| `bash installer/mac/verify-launcher-config.sh` | Chemins et clé d’accès, base temporaire. Aucun viewer. |
+| `(cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')` | Tests Angular de téléchargement. Compile les sources. Ne produit pas le `dist` servi par l’app. |
+| `bash installer/mac/verify-webview-repro.sh` | Lots, annulation, fichier unique et CSV dans un bundle temporaire (autre identifiant). Fenêtres de test, pas l’app installée. |
+| `bash installer/mac/verify-launcher-isolated.sh` | Lanceur sur une base `/tmp` et le port 58997, avec le venv du clone. Ne vise pas le port de la bibliothèque. Un second `viewer.py` démarre le temps du test. |
+
+Le test client n’a pas besoin d’un `ng build` préalable. `verify-webview-repro.sh` a besoin de `swiftc` et construit son propre bundle. Il ne dépend pas de `client/dist`.
+
+## Opérations qui arrêtent ou remplacent l’application
+
+À lancer seulement après les tests isolés, quand il faut vraiment mettre à jour l’app en service.
+
+| Commande | Effet |
+|----------|--------|
+| `bash installer/mac/verify-launcher.sh` | `stop` puis relance le viewer **de la bibliothèque configurée**. |
+| `bash installer/mac/verify-launcher-webview.sh` | Même chose, mode webview. |
+| `bash installer/mac/verify-launcher-library.sh` | Lit le nombre de photos de la base configurée. Ne la modifie pas, mais ce n’est pas un test isolé. |
+| `bash rebuild-deploy-mac.sh` | Quitte Facet.app, lance `install.sh`, remplace `/Applications/Facet.app`. |
+| `bash installer/mac/launch-facet.sh stop` | Arrête le viewer géré. |
+
+`rebuild-deploy-mac.sh` depuis la racine du clone :
+
+```bash
+bash rebuild-deploy-mac.sh
+```
+
+`--skip-client` ne reconstruit pas Angular. Ne l’utiliser que si `client/` n’a pas changé **et** que `client/dist/client/browser/index.html` correspond déjà à ce code. Sinon le viewer sert un client périmé. Un changement de `client/` ou de `i18n/` demande le parcours complet (`install.sh` reconstruit le client). `--skip-install` ne lance pas `install.sh` du tout : le venv et le `dist` déjà présents sont réutilisés. Les deux options quittent quand même l’application avant de remplacer le bundle.
+
+Reconstruction manuelle du client, toujours depuis la racine, sans rester dans `client/` :
+
+```bash
+(cd client && npm ci && npm run build)
+```
+
+`npm run build` écrit le `dist` que le viewer sert. Ce n’est pas la même commande que `ng test`.
+
+Dépendances Python ou verrous modifiés : `bash install.sh` depuis la racine, pas depuis `client/`.
+
+Migration annoncée dans le CHANGELOG : `venv/bin/python database.py` sur **votre** `DB_PATH`, après lecture du journal. Ne pas la lancer « pour tester » un retour arrière.
+
+## Après validation seulement
+
+Contrôle manuel : la galerie s’ouvre dans Facet.app. Les tests automatisés ne couvrent pas ce rendu.
+
+```bash
 git push origin master
 ```
 
-Conserver les chemins personnels uniquement dans `install.env` (non versionné).
+Ne pas pousser vers `upstream`, et ne pas ouvrir de pull request vers `ncoevoet/facet` depuis cette routine. Ce push ne réécrit pas l’historique. Le workflow Windows d’installation, groupé par branche, annule l’exécution encore en cours du commit précédent : attendre son résultat avant de pousser si ce résultat compte.
 
-## Vérifier après mise à jour
+## Quand un merge seul ne suffit pas
 
-```bash
-bash installer/mac/verify-launcher.sh
-bash installer/mac/launch-facet.sh status
-```
+| Signal | Action, depuis la racine |
+|--------|--------------------------|
+| `requirements*.txt` / lockfiles | `bash install.sh` |
+| `client/` ou `i18n/` | `(cd client && npm ci && npm run build)` ou `bash rebuild-deploy-mac.sh` sans `--skip-client` |
+| `installer/mac/` | `bash rebuild-deploy-mac.sh` (le bundle embarque ces scripts) |
+| Migration `database.py` dans le CHANGELOG | `venv/bin/python database.py` sur votre `DB_PATH` |
+| Conflit sur `scoring_config.json` dans le clone | Ignorer ce fichier du clone : la config utilisée est dans `FACET_INSTALL_ROOT/config/` |
 
-## Rollback code
-
-```bash
-git checkout <sha-connue>
-bash install.sh   # si l’ancien commit l’exigeait
-```
-
-Le fichier de base n’est pas affecté par le rollback git. Le défaut d’un
-nouveau dossier est `data/photo_scores.db`. Une base déjà créée sous un autre
-nom, dont l’ancien défaut `librairies_scores.db`, reste en place tant que
-`DB_PATH` est fixé dans `install.env`.
+Les chemins personnels restent dans `install.env`, non versionné.

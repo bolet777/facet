@@ -8,7 +8,7 @@
 | **Périmètre** | Lancement Dock, `FACET_UI=webview`, attente serveur, galerie WKWebView, fermeture fenêtre, Cmd+Q, réouverture Dock, attach serveur déjà actif |
 | **Corrections clés** | UI sur thread principal ; Auto Layout overlays ; `_facet_attach_and_wait` ; `WKDownload` + pont blob |
 
-Les évolutions ultérieures partent de ce point. En cas de régression, comparer avec `git show 604aa785 -- installer/mac/`. La branche produit du fork est `master` ; `installer/mac` reste le nom du répertoire et une référence git historique.
+Les évolutions ultérieures partent de ce point. En cas de régression, comparer avec `git show 604aa785 -- installer/mac/`. La branche produit du fork est `master` ; `installer/mac` reste le nom du répertoire et une référence git historique. La sauvegarde à remettre ensemble (code, bundle, client, venv, clé) est décrite dans [ROLLBACK.md](ROLLBACK.md) : ce n’est pas le commit `604aa785`.
 
 ---
 
@@ -16,28 +16,33 @@ Les évolutions ultérieures partent de ce point. En cas de régression, compare
 
 Ces scripts **ne remplacent pas** un essai dans Facet.app. Ils ne valident pas le rendu WKWebView ni les interactions galerie.
 
-| Script | Couverture |
-|--------|------------|
-| `verify-launcher-isolated.sh` | Verrou, PID stale, volume, échec démarrage, concurrence — sandbox `/tmp` |
-| `verify-launcher.sh` | Cycle run/stop, `DB_PATH` install, env pollué — **sans ouvrir le navigateur** (`FACET_LAUNCHER_NO_OPEN=1`) |
-| `verify-launcher-webview.sh` | Modes `ui`/`url`, pas d’`open` système quand `FACET_UI=webview` |
-| `verify-launcher-library.sh` | Optionnel : seuil photos sqlite sur **votre** `DB_PATH` |
+| Script | Couverture | Application installée |
+|--------|------------|------------------------|
+| `verify-launcher-config.sh` | Chemins, défauts, clé d’accès, serveur HTTP factice | Non touchée |
+| `verify-launcher-isolated.sh` | Verrou, PID stale, volume, échec démarrage, concurrence — base `/tmp`, port 58997 | Non arrêtée ; un second viewer démarre |
+| `verify-webview-repro.sh` | Lots, annulation, fichier unique, CSV — bundle temporaire | Non quittée |
+| `verify-launcher.sh` | Cycle run/stop sur la bibliothèque configurée, sans ouvrir le navigateur | **Arrêtée** puis relancée |
+| `verify-launcher-webview.sh` | Modes `ui`/`url` sur cette même bibliothèque | **Arrêtée** puis relancée |
+| `verify-launcher-library.sh` | Seuil sqlite du nombre de photos | Non arrêtée ; **lit votre base** |
 
-Lancement typique :
+Sans quitter l’app, depuis la racine du clone :
 
 ```bash
 bash installer/mac/verify-launcher-config.sh
+(cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')
 bash installer/mac/verify-launcher-isolated.sh
-bash installer/mac/verify-webview-repro.sh   # WKWebView réel, bundle temporaire, sans bibliothèque
-bash installer/mac/verify-launcher-webview.sh
-bash installer/mac/verify-launcher-library.sh 1000   # optionnel, bibliothèque locale
+bash installer/mac/verify-webview-repro.sh
 ```
+
+Le `ng test` compile les sources. Il ne produit pas `client/dist`. L’app installée sert le `dist` construit par `install.sh` ou par `(cd client && npm ci && npm run build)`.
+
+Les deux scripts qui font `stop` sur le viewer configuré, et la lecture de la base réelle, ne font pas partie de ce bloc.
 
 ---
 
 ## Vérifications manuelles — validées (install. Cyril)
 
-Date : après correctifs téléchargement WKWebView (nov. 2026).
+Date : après correctifs téléchargement WKWebView (nov. 2026). Le 29/11/2026, sur l’application installée depuis `f7df6b5d`, seule la galerie a été confirmée. Les autres lignes de cette section n’ont pas été refaites ce jour-là.
 
 | Scénario | Résultat |
 |----------|----------|
@@ -123,9 +128,10 @@ Détection coquille : suffixe user-agent `FacetMacWebView` (défini dans `WKWebV
 
 ## Régressions rapides après changement code
 
-1. `bash rebuild-deploy-mac.sh` (commande principale : rebuild + installation dans `/Applications/Facet.app` ; `build-facet-app.sh` seul ne déploie plus)
-2. `bash installer/mac/verify-launcher-webview.sh`
-3. Lancement Dock : attente → galerie → téléchargement test → Cmd+Q → `launch-facet.sh status` → inactif
+Cette séquence **remplace** l’application installée. La faire seulement après les tests du tableau ci-dessus. Ordre complet : [UPDATING.md](UPDATING.md).
+
+1. `bash rebuild-deploy-mac.sh` (depuis la racine : `install.sh` reconstruit le client, puis le bundle remplace `/Applications/Facet.app`). `--skip-client` seulement si `client/dist` est déjà celui de ce code.
+2. Contrôle manuel : Dock, galerie, un téléchargement, Cmd+Q, puis `launch-facet.sh status` inactif. `verify-launcher-webview.sh` arrête aussi le viewer configuré : ne pas le lancer en plus si l’app doit rester ouverte.
 
 ### Lot (≥2 photos) — corrélation crash / journal
 

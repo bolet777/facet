@@ -93,4 +93,4 @@ antérieures. Les synchronisations futures se font sur `master`.
 
 - App Store / sandbox stricte
 - Installateur PKG
-- Mise à jour auto de l’app (Sparkle) — `git pull` + `bash rebuild-deploy-mac.sh` suffit pour les early adopters techniques
+- Mise à jour auto de l’app (Sparkle). Les early adopters techniques suivent [UPDATING.md](UPDATING.md) : fusion sur `master`, tests isolés, puis `rebuild-deploy-mac.sh` si le bundle ou le client doit changer. Pas de `git pull` qui laisserait le shell ou la branche dans un état implicite.

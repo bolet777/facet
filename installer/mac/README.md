@@ -2,7 +2,7 @@
 
 Coquille Dock pour le viewer : le **code** et le **venv** restent dans le clone git ; **data/config** dans le dossier bibliothèque (`install.env`).
 
-Calqué sur [`installer/` Windows](../Facet-Env.ps1). Mises à jour code : [UPDATING.md](UPDATING.md).
+Calqué sur [`installer/` Windows](../Facet-Env.ps1). Mises à jour code : [UPDATING.md](UPDATING.md). Retour arrière : [ROLLBACK.md](ROLLBACK.md).
 
 Branche produit du fork : **`master`** (amont + cette coquille). Ne pas développer
 sur les références `installer/mac` ou `merge/upstream-v131`.
@@ -123,14 +123,23 @@ launch-facet.sh run | app | open | stop | status
 
 **Automatisés** (lanceur / cycle de vie — pas de validation pixel WKWebView) :
 
+Depuis la racine du clone. Ces trois-là ne quittent pas Facet.app :
+
 ```bash
 bash installer/mac/verify-launcher-config.sh
-bash installer/mac/verify-webview-repro.sh   # bundle temporaire, ne quitte pas l'app installée
-bash installer/mac/verify-launcher-isolated.sh
-bash installer/mac/verify-launcher-webview.sh
-bash installer/mac/verify-launcher.sh            # install.env courant
-bash installer/mac/verify-launcher-library.sh 1000   # optionnel, *votre* bibliothèque
+bash installer/mac/verify-webview-repro.sh
+bash installer/mac/verify-launcher-isolated.sh   # second viewer, base /tmp, port 58997
 ```
+
+Celles-ci arrêtent ou lisent l’installation en service. Ne pas les lancer pour une simple vérification de code :
+
+```bash
+bash installer/mac/verify-launcher-webview.sh   # stop puis relance le viewer configuré
+bash installer/mac/verify-launcher.sh           # idem
+bash installer/mac/verify-launcher-library.sh 1000   # lit le nombre de photos de *votre* base
+```
+
+Le détail et l’ordre (tests, puis installation, puis `git push origin master`) sont dans [UPDATING.md](UPDATING.md).
 
 **Manuels** (Facet.app) : voir [VALIDATION.md](VALIDATION.md) — scénarios Dock/webview validés après `604aa785` ; checklist exports / Lightroom / liens **à faire** avant extension.
 
@@ -192,4 +201,4 @@ Menu **Facet → À propos de Facet** : icône et nom, courte description (adapt
 | `launch-facet.sh` | Orchestration |
 | `stop-facet.sh` | Raccourci stop |
 | `build-facet-app.sh` | Construit le bundle vers une destination explicite (temporaire) ; ne déploie pas — installation via `rebuild-deploy-mac.sh` (racine) |
-| `verify-launcher.sh` | Tests automatisés partiels |
+| `verify-launcher.sh` | Arrête puis relance le viewer de la bibliothèque configurée |
