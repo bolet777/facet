@@ -902,6 +902,52 @@ def _compute_metric_ranges():
     return _load_or_compute_metric_ranges()[0]
 
 
+@router.get("/digikam_catalogs")
+def digikam_catalogs(user: CurrentUser = Depends(require_authenticated)):
+    """Registered digiKam catalog sources that have been imported at least once."""
+    from db.digikam import digikam_tables_present
+    with get_db() as conn:
+        if not digikam_tables_present(conn):
+            return {'catalogs': []}
+        rows = conn.execute(
+            "SELECT catalog_id, label, db_path FROM digikam_catalog_sources ORDER BY label"
+        ).fetchall()
+    return {'catalogs': [{'id': r[0], 'label': r[1], 'db_path': r[2]} for r in rows]}
+
+
+@router.get("/digikam_tags")
+def digikam_tags(
+    catalog_id: str = Query(..., min_length=1, max_length=128),
+    query: str = Query('', max_length=128),
+    user: CurrentUser = Depends(require_authenticated),
+):
+    """Tag tree entries for one digiKam catalog (path_key + display_path)."""
+    from db.digikam import digikam_tables_present
+    with get_db() as conn:
+        if not digikam_tables_present(conn):
+            return {'tags': []}
+        if query.strip():
+            needle = _like_needle(query)
+            rows = conn.execute(
+                "SELECT path_key, display_path, name, parent_path_key "
+                "FROM digikam_tag_definitions WHERE catalog_id=? AND display_path LIKE ? ESCAPE '\\' "
+                "ORDER BY display_path LIMIT ?",
+                (catalog_id, needle, QUERY_MATCH_LIMIT),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT path_key, display_path, name, parent_path_key "
+                "FROM digikam_tag_definitions WHERE catalog_id=? ORDER BY display_path LIMIT ?",
+                (catalog_id, QUERY_MATCH_LIMIT),
+            ).fetchall()
+    return {
+        'tags': [
+            {'path_key': r[0], 'display_path': r[1], 'name': r[2], 'parent_path_key': r[3]}
+            for r in rows
+        ],
+    }
+
+
 @router.get("/metric_ranges")
 def metric_ranges(user: CurrentUser = Depends(require_authenticated)):
     """Per-metric observed range and distribution for slider clamping + histograms."""

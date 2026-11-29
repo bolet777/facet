@@ -34,6 +34,7 @@ from api.db_helpers import (
     CAPTURE_DATE_MISSING_SQL,
     get_existing_columns, get_cached_count_async,
     get_cached_hidden_aggregates_async, snapshot_count_token, _add_tag_filter, _add_tag_groups,
+    _add_tag_provenance_filter,
     get_art_tags_from_config, build_hide_clauses,
     hide_toggle_params,
     split_photo_tags, attach_person_data_async, sanitize_float_values,
@@ -325,16 +326,16 @@ def _apply_text_filters(where_clauses, sql_params, params, conn, include_manual=
         _apply_search_filter(where_clauses, sql_params, params['search'], conn, include_manual=include_manual,
                              correlated=correlated_search)
 
+    provenance_narrowed = _add_tag_provenance_filter(where_clauses, sql_params, params, conn=conn)
     _add_tag_filter(
         where_clauses, sql_params,
-        tag=params.get('tag'),
+        tag=params.get('tag') if not provenance_narrowed else None,
         require_tags=params.get('require_tags'),
         exclude_tags=params.get('exclude_tags'),
         exclude_art_tags=get_art_tags_from_config() if params.get('exclude_art') == '1' else None,
         conn=conn,
         include_manual=include_manual,
     )
-
     _add_tag_groups(where_clauses, sql_params, params.get('tag_groups', ''), conn, include_manual=include_manual)
 
     if 'keyword_branch' in params and params['keyword_branch'] != '':

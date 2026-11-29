@@ -910,6 +910,67 @@ def _add_tag_groups(where_clauses, sql_params, value, conn=None, include_manual=
             where_clauses.append("(" + " OR ".join(alternatives) + ")")
 
 
+def _add_tag_provenance_filter(where_clauses, sql_params, params, conn=None) -> bool:
+    """When ``tag_provenance`` narrows the tag filter, return True (skip the default union)."""
+    provenance = (params.get('tag_provenance') or '').strip() or 'any'
+    if provenance == 'any':
+        return False
+    if provenance not in {'ai', 'manual', 'digikam'}:
+        where_clauses.append('0=1')
+        return True
+    tag = (params.get('tag') or '').strip()
+    tag_key = _manual_tag_match_key(tag) if tag else None
+    if provenance == 'ai':
+        if tag:
+            use_photo_tags = is_photo_tags_available(conn)
+            if use_photo_tags:
+                where_clauses.append(
+                    "EXISTS (SELECT 1 FROM photo_tags WHERE photo_path = photos.path AND tag = ?)")
+                sql_params.append(tag_key)
+            else:
+                from db.manual_tags import escape_like
+                token = escape_like(tag_key)
+                where_clauses.append(
+                    "(',' || COALESCE(photos.tags, '') || ',') LIKE ? ESCAPE '\\'")
+                sql_params.append(f"%,{token},%")
+        else:
+            where_clauses.append("(photos.tags IS NOT NULL AND TRIM(photos.tags) != '')")
+        return True
+    if provenance == 'manual':
+        if not is_manual_tags_available(conn):
+            where_clauses.append('0=1')
+            return True
+        if tag:
+            where_clauses.append(
+                "EXISTS (SELECT 1 FROM photo_manual_tags m WHERE m.photo_path = photos.path AND m.tag = ?)")
+            sql_params.append(tag_key)
+        else:
+            where_clauses.append(
+                "EXISTS (SELECT 1 FROM photo_manual_tags m WHERE m.photo_path = photos.path)")
+        return True
+    from db.digikam import PATH_KEY_SEP, digikam_tables_present
+    if not digikam_tables_present(conn):
+        where_clauses.append('0=1')
+        return True
+    catalog = (params.get('digikam_catalog') or '').strip()
+    branch = (params.get('digikam_tag_path') or '').strip()
+    clause = "EXISTS (SELECT 1 FROM photo_digikam_tag_assignments a WHERE a.photo_path = photos.path"
+    if catalog:
+        clause += " AND a.catalog_id = ?"
+        sql_params.append(catalog)
+    if branch:
+        from db.manual_tags import escape_like
+        clause += " AND (a.path_key = ? OR a.path_key LIKE ? ESCAPE '\\')"
+        sql_params.extend([branch, escape_like(branch) + PATH_KEY_SEP + '%'])
+    elif tag:
+        clause += (" AND EXISTS (SELECT 1 FROM digikam_tag_definitions d "
+                   "WHERE d.catalog_id = a.catalog_id AND d.path_key = a.path_key AND d.name_key = ?)")
+        sql_params.append(tag_key)
+    clause += ")"
+    where_clauses.append(clause)
+    return True
+
+
 def _add_tag_filter(where_clauses, sql_params, tag=None, require_tags=None, exclude_tags=None, exclude_art_tags=None, conn=None, include_manual=True):
     """Build tag-related WHERE clauses using photo_tags table when available.
 

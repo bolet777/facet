@@ -316,6 +316,9 @@ class GalleryParams(BaseModel):
     duplicates_only: str = ''
     search: str = ''
     tag: str = ''
+    tag_provenance: Literal['', 'any', 'ai', 'manual', 'digikam'] = ''
+    digikam_catalog: str = Field(default='', max_length=128)
+    digikam_tag_path: str = Field(default='', max_length=1024)
     tag_groups: TagQuery = ''
     keyword_branch: KeywordBranch = ''  # Direct assignments to this node or descendants, not inherited assignments.
     person: str = Field(default='', max_length=4096)

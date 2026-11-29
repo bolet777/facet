@@ -31,11 +31,18 @@ def photo_provenance(conn, path, *, review_user_id, values, personal):
         ):
             tags.append({'tag': row['tag'], 'source': row['source']
                          if row['source'] in ('user', 'xmp') else 'unrecorded'})
+    digikam_tags = []
+    if table_exists(conn, 'photo_digikam_tag_assignments'):
+        from db.digikam import load_digikam_assignments, digikam_tables_present
+        if digikam_tables_present(conn):
+            digikam_tags = load_digikam_assignments(conn, path)
     return {
         'review_scope': 'personal' if personal else 'catalog',
         'review': review,
         'manual_tags': tags[:MAX_TAGS_PER_PHOTO],
         'manual_tags_truncated': len(tags) > MAX_TAGS_PER_PHOTO,
+        'digikam_tags': digikam_tags[:MAX_TAGS_PER_PHOTO],
+        'digikam_tags_truncated': len(digikam_tags) > MAX_TAGS_PER_PHOTO,
         'capture_date_override': bool(values['date_manually_set']),
         'gps_override': bool(values['gps_manually_set']),
     }
