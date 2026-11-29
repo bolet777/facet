@@ -44,7 +44,10 @@ export function macDownloadMessage(key: string, vars?: Record<string, string | n
  * WKWebView can promote the response to `WKDownload` (blob + synthetic `<a download>` is
  * unreliable and can fire frame-load-interrupted errors on the main web view).
  */
-export type MacWebViewDownloadItem = { url: string; filename: string };
+export interface MacWebViewDownloadItem {
+  url: string;
+  filename: string;
+}
 
 /** Lot (≥2) : un dossier via la coquille macOS ; auth = cookies WKWebView (WKDownload) ; snack Angular omis. */
 export function triggerMacWebViewBatchDownload(items: MacWebViewDownloadItem[]): boolean {
@@ -129,10 +132,10 @@ function saveBlobInMacWebView(blob: Blob, filename: string): Promise<void> {
   });
 }
 
-export type DownloadFileOptions = {
+export interface DownloadFileOptions {
   /** When set in Facet.app, use native WKDownload via iframe instead of `fetch` + blob. */
   directUrl?: string;
-};
+}
 
 /** Fetch one file and save it as `filename`; rejects, saving nothing, when the fetch fails. */
 export async function downloadFile(
