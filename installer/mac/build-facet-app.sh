@@ -23,6 +23,31 @@ esac
 MACOS="$DEST/Contents/MacOS"
 RES="$DEST/Contents/Resources"
 
+# --- Métadonnées « À propos » générées au build (jamais codées en dur) ---
+# Version Facet : source unique `pyproject.toml` (comme macos/build-app.sh).
+# Commit : HEAD git courant, embarqué dans Info.plist pour rester lisible
+# sur la machine cible sans le dépôt. Version de l'intégration macOS :
+# propre à cette coquille WKWebView (anciennement CFBundleShortVersionString
+# 0.1.0), distincte de la version Facet.
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
+MAC_INTEGRATION_VERSION="0.1.0"
+FACET_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO_ROOT/pyproject.toml" | head -1)"
+if [[ -z "$FACET_VERSION" ]]; then
+  echo "Version Facet introuvable dans $REPO_ROOT/pyproject.toml." >&2
+  exit 1
+fi
+FACET_COMMIT="inconnu"
+FACET_BUILD_TREE="inconnue"
+if git -C "$REPO_ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+  FACET_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]]; then
+    FACET_BUILD_TREE="modifiée (changements non commités)"
+  else
+    FACET_BUILD_TREE="propre"
+  fi
+fi
+FACET_BUILD_DATE="$(date -u +%Y-%m-%d)"
+
 if [[ ! -f "$SCRIPT_DIR/Facet.png" ]]; then
   echo "Facet.png manquant dans installer/mac (icône source)." >&2
   exit 1
@@ -42,6 +67,7 @@ if command -v swiftc >/dev/null 2>&1; then
   SWIFT_SOURCES=(
     "$SCRIPT_DIR/FacetMain.swift"
     "$SCRIPT_DIR/FacetApp.swift"
+    "$SCRIPT_DIR/FacetAbout.swift"
     "$SCRIPT_DIR/FacetWebViewController.swift"
     "$SCRIPT_DIR/FacetBatchDiag.swift"
     "$SCRIPT_DIR/FacetBatchDownload.swift"
@@ -67,7 +93,7 @@ EOF
   echo "Attention: swiftc absent — repli bash (Cmd+Q non garanti)." >&2
 fi
 
-cat >"$DEST/Contents/Info.plist" <<'EOF'
+cat >"$DEST/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -85,9 +111,21 @@ cat >"$DEST/Contents/Info.plist" <<'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>$FACET_VERSION</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$FACET_VERSION</string>
+  <key>FacetVersion</key>
+  <string>$FACET_VERSION</string>
+  <key>FacetMacIntegrationVersion</key>
+  <string>$MAC_INTEGRATION_VERSION</string>
+  <key>FacetBuildCommit</key>
+  <string>$FACET_COMMIT</string>
+  <key>FacetBuildTree</key>
+  <string>$FACET_BUILD_TREE</string>
+  <key>FacetBuildDate</key>
+  <string>$FACET_BUILD_DATE</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 Nicolas Coevoet — Licence MIT. Projet d’origine : https://github.com/ncoevoet/facet ; intégration macOS : https://github.com/bolet777/facet</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
@@ -103,4 +141,5 @@ EOF
 cp "$SCRIPT_DIR/Facet.icns" "$RES/Facet.icns"
 cp "$SCRIPT_DIR/install.env.example" "$RES/install.env.example"
 echo "Facet.app (build seulement, non installé) → $DEST"
+echo "Métadonnées À propos : Facet $FACET_VERSION, intégration macOS $MAC_INTEGRATION_VERSION, commit $FACET_COMMIT (arborescence $FACET_BUILD_TREE, $FACET_BUILD_DATE)"
 echo "Pour installer dans /Applications/Facet.app : bash rebuild-deploy-mac.sh"

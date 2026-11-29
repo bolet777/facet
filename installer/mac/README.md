@@ -159,6 +159,21 @@ bash installer/mac/verify-launcher-webview.sh
 | Scan par dossier (UI scan) | chemins config API, pas file picker web | inchangé |
 | Navigation `routerLink` `_blank` | même origine | **OK** dans la webview |
 
+## Fenêtre « À propos de Facet »
+
+Menu **Facet → À propos de Facet** : icône et nom, courte description (adaptée de `README.fr.md`), versions, commit embarqué, licence MIT, liens externes (navigateur par défaut) et section **Crédits** repliée.
+
+| Information | Source au build (aucune valeur Facet codée en dur dans le Swift) |
+|---|---|
+| Version Facet | `pyproject.toml` (`version`), recopiée par `build-facet-app.sh` dans `Info.plist` (`FacetVersion`, aussi `CFBundleShortVersionString`) |
+| Version intégration macOS | propre à cette coquille WKWebView (`FacetMacIntegrationVersion`, héritée de l’ancien `0.1.0`), distincte de la version Facet |
+| Commit | `git rev-parse HEAD` au build, embarqué (`FacetBuildCommit`, + `FacetBuildTree`, `FacetBuildDate`) : lisible dans l’app installée **sans le dépôt** |
+| Description | phrase d’ouverture de `README.fr.md`, adaptée |
+| Crédits | projet d’origine : Nicolas Coevoet (`LICENSE`, `pyproject.toml`) et contributeurs de `ncoevoet/facet` ; intégration macOS présente : fork `bolet777/facet` — sans attribuer tout le projet au fork |
+| Licence / liens | MIT (`LICENSE`) ; adresses vérifiées : `github.com/ncoevoet/facet`, `github.com/bolet777/facet`, documentation et licence du projet d’origine |
+
+`rebuild-deploy-mac.sh` revérifie ces clés dans le bundle stagé puis installé (`FacetVersion` doit égaler `pyproject.toml`).
+
 ## Fichiers
 
 | Fichier | Rôle |

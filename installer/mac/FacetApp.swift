@@ -8,6 +8,7 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
     private var readinessPoll: DispatchWorkItem?
     private var lastReopenOpenAt: Date?
     private var webViewController: FacetWebViewController?
+    private var aboutController: FacetAboutWindowController?
     private var uiMode = "browser"
     private var facetBaseURL: URL?
     private var launchFailed = false
@@ -152,10 +153,10 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
         let about = NSMenuItem(
             title: "À propos de \(appName)",
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            action: #selector(showAbout(_:)),
             keyEquivalent: ""
         )
-        about.target = NSApp
+        about.target = self
         appMenu.addItem(about)
         appMenu.addItem(.separator())
 
@@ -169,6 +170,13 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(quit)
 
         NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func showAbout(_ sender: Any?) {
+        if aboutController == nil {
+            aboutController = FacetAboutWindowController()
+        }
+        aboutController?.show()
     }
 
     @objc private func quitFacet(_ sender: Any?) {

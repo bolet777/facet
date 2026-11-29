@@ -527,6 +527,17 @@ verify_bundle() { # verify_bundle APP LABEL -> 0 si conforme, 1 sinon (sans quit
   icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$plist" 2>/dev/null || true)"
   [[ -n "$icon" && -s "$app/Contents/Resources/$icon.icns" ]] \
     || { _vb_fail "icône absente ou vide : Contents/Resources/${icon:-?}.icns"; return 1; }
+  # Métadonnées « À propos » embarquées au build (sans dépôt à l'exécution) :
+  # version Facet régénérée depuis pyproject.toml, commit, version macOS.
+  local facet_v mac_v commit expected_v
+  facet_v="$(/usr/libexec/PlistBuddy -c 'Print :FacetVersion' "$plist" 2>/dev/null || true)"
+  expected_v="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO_ROOT/pyproject.toml" | head -1)"
+  [[ -n "$facet_v" && "$facet_v" == "$expected_v" ]] \
+    || { _vb_fail "FacetVersion ('${facet_v:-vide}') ≠ pyproject.toml ('${expected_v:-vide}')."; return 1; }
+  mac_v="$(/usr/libexec/PlistBuddy -c 'Print :FacetMacIntegrationVersion' "$plist" 2>/dev/null || true)"
+  [[ -n "$mac_v" ]] || { _vb_fail "FacetMacIntegrationVersion absente de Info.plist."; return 1; }
+  commit="$(/usr/libexec/PlistBuddy -c 'Print :FacetBuildCommit' "$plist" 2>/dev/null || true)"
+  [[ -n "$commit" ]] || { _vb_fail "FacetBuildCommit absent de Info.plist."; return 1; }
   for res in launch-facet.sh facet-env.sh facet-process.sh stop-facet.sh install.env.example; do
     [[ -f "$app/Contents/Resources/$res" ]] \
       || { _vb_fail "ressource manquante : Contents/Resources/$res"; return 1; }
