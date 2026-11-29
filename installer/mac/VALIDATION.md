@@ -8,7 +8,7 @@
 | **Périmètre** | Lancement Dock, `FACET_UI=webview`, attente serveur, galerie WKWebView, fermeture fenêtre, Cmd+Q, réouverture Dock, attach serveur déjà actif |
 | **Corrections clés** | UI sur thread principal ; Auto Layout overlays ; `_facet_attach_and_wait` ; `WKDownload` + pont blob |
 
-Les évolutions ultérieures partent de ce point. En cas de régression, comparer avec `git show 604aa785 -- installer/mac/`.
+Les évolutions ultérieures partent de ce point. En cas de régression, comparer avec `git show 604aa785 -- installer/mac/`. La branche produit du fork est `master` ; `installer/mac` reste le nom du répertoire et une référence git historique.
 
 ---
 

@@ -4,6 +4,9 @@ Coquille Dock pour le viewer : le **code** et le **venv** restent dans le clone 
 
 Calqué sur [`installer/` Windows](../Facet-Env.ps1). Mises à jour code : [UPDATING.md](UPDATING.md).
 
+Branche produit du fork : **`master`** (amont + cette coquille). Ne pas développer
+sur les références `installer/mac` ou `merge/upstream-v131`.
+
 **Référence fonctionnelle** (webview Dock validée manuellement) : commit **`604aa785`**.  
 Validation détaillée : [VALIDATION.md](VALIDATION.md) — distribution à tiers : [DISTRIBUTION.md](DISTRIBUTION.md).
 

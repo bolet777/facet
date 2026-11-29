@@ -73,11 +73,14 @@ Sans signature : Gatekeeper bloque ou avertit sur les machines tierces — accep
 ## Stratégie fork / upstream
 
 ```
-upstream/master  ──merge──►  installer/mac (fork)
+upstream/master  ──merge──►  master (fork, branche produit)
        │                           │
-       │                           ├── installer/mac/*  (proposition PR)
+       │                           ├── installer/mac/*  (coquille WKWebView)
        └── viewer.py, client/       └── FACET_CODE = clone utilisateur
 ```
+
+Les branches `installer/mac` et `merge/upstream-v131` sont des références
+antérieures. Les synchronisations futures se font sur `master`.
 
 - **Ne pas** embarquer Angular ni le venv dans le `.app` : les mises à jour suivent [UPDATING.md](UPDATING.md).
 - **Rebuilder** `Facet.app` quand `installer/mac/*.swift` ou scripts changent.

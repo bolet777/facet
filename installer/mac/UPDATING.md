@@ -6,8 +6,9 @@ Données (`data/`, `config/`, `install.env`) vivent **hors** du clone git. Le co
 
 ```bash
 cd "$FACET_CODE"
+git checkout master
 git fetch upstream
-git merge upstream/master   # ou rebase sur votre branche installer/mac
+git merge upstream/master   # avance directe ; pas de rebase de master publié
 ```
 
 Puis, **si** le dépôt a changé côté dépendances Python, client Angular ou
@@ -33,17 +34,23 @@ explicite (normalement temporaire) et refuse `/Applications`/`~/Applications`.
 | `installer/mac/` modifié | `bash rebuild-deploy-mac.sh` (réinstalle dans `/Applications/Facet.app`) |
 | Conflit sur `scoring_config.json` dans le clone | **Ignorer** — votre config est dans `FACET_INSTALL_ROOT/config/` |
 
-## Branche `installer/mac` (fork)
+## Branche produit : `master`
+
+`master` du fork contient l’amont (`upstream/master`) et l’intégration WKWebView
+(`installer/mac/`). C’est la branche à mettre à jour et à publier.
+
+`installer/mac` et `merge/upstream-v131` restent des références historiques.
+Ne pas y reposer le travail courant, et ne pas les réécrire.
 
 ```bash
-git checkout installer/mac
+git checkout master
 git fetch upstream
-git merge upstream/master    # intégrer Facet amont
-# résoudre conflits (surtout hors installer/mac/)
-git checkout master          # si besoin de basculer
+git merge upstream/master
+# conflits les plus probables : client téléchargements, CHANGELOG.md
+git push origin master
 ```
 
-Conserver les overrides personnels uniquement dans `install.env` (non versionné).
+Conserver les chemins personnels uniquement dans `install.env` (non versionné).
 
 ## Vérifier après mise à jour
 
