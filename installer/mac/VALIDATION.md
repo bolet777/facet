@@ -20,6 +20,7 @@ Ces scripts **ne remplacent pas** un essai dans Facet.app. Ils ne valident pas l
 |--------|------------|------------------------|
 | `verify-launcher-config.sh` | Chemins, défauts, clé d’accès, serveur HTTP factice | Non touchée |
 | `verify-snapshot.sh` | Sauvegarde cohérente d’une bibliothèque fictive | Non touchée |
+| `verify-restore-path.sh` | Base restaurée au `DB_PATH` du lanceur, chemins absolus et hors racine, refus sans écrasement, instance temporaire sous clé d’accès | Non touchée ; un viewer temporaire démarre |
 | `verify-restore-access.sh` | Restauration fictive et refus d’un bundle sans protection | Non touchée |
 | `verify-access-webview.sh` | Galerie de test, clé conservée, WKWebView temporaire | Non touchée |
 | `verify-update-integration.sh` | Préparation fork + amont dans un worktree : fusion, conflit récupérable, échecs, fast-forward | Non touchée ; un viewer temporaire est arrêté |
@@ -36,6 +37,7 @@ Sans quitter l’app, depuis la racine du clone :
 bash installer/mac/verify-launcher-config.sh
 bash installer/mac/verify-snapshot.sh
 bash installer/mac/verify-restore-access.sh
+bash installer/mac/verify-restore-path.sh
 bash installer/mac/verify-update-integration.sh
 bash installer/mac/verify-update-guard.sh
 (cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')

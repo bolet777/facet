@@ -11,7 +11,7 @@ Ce document ne déclenche pas de retour arrière. Il décrit la sauvegarde histo
 | Dans le dossier | Restauration |
 |-----------------|--------------|
 | `git/HEAD` et `git/code.tar` | Arbre commité exact. Le travail non commité n’y est pas. |
-| `database/library.db` | Base au moment de la sauvegarde, via l’API SQLite (WAL inclus, transaction ouverte exclue). Connexion distincte de celle qui écrit. |
+| `database/library.db` | Nom interne à la sauvegarde, quel que soit le nom de la base d'origine. Base au moment de la sauvegarde, via l’API SQLite (WAL inclus, transaction ouverte exclue). Connexion distincte de celle qui écrit. |
 | `COMPLETE` | Présent seulement si la publication s’est terminée. Sans lui, la restauration est refusée et aucun dossier n’est écrit. |
 | `config/` et `secrets/access.key` | Fichiers copiés, mode `0600`. Jamais affichés, jamais commités. |
 | `client/dist` | Client compilé, s’il existait. |
@@ -66,6 +66,22 @@ Le venv n’est pas dans le bundle. S’il est inutilisable, `bash install.sh` d
 
 Ne pas exporter `FACET_ACCESS_KEY` dans le shell pour faire accepter un ancien script.
 
+## Où la restauration écrit la base
+
+`restore-snapshot.sh` ne choisit pas le nom de la base. Il charge l'`install.env` restauré par `facet-env.sh`, comme le lanceur, et écrit la base à ce que le lanceur résout pour `DB_PATH` : `data/photo_scores.db` si la ligne manque, `data/librairies_scores.db` si l'ancien fichier le désigne, `data/my photos.db`, etc. Il refuse de prétendre avoir restauré une base que le lanceur ne lira pas.
+
+| `DB_PATH` du fichier sauvegardé | Traitement |
+|----------------------------------|------------|
+| absent | `<root>/data/photo_scores.db` (défaut du lanceur) |
+| sous l'ancienne racine (relatif à elle ou absolu) | même chemin sous la nouvelle racine |
+| absolu, **hors** de l'ancienne racine | restauré sous `<root>/data/<nom>`, jamais au chemin d'origine. `install.env` reçoit une ligne finale `DB_PATH=…` qui l'emporte (l'ancienne ligne reste au-dessus, la dernière gagne) et le script l'annonce |
+| relatif au répertoire courant | refus (code 5), rien n'est écrit |
+| nom qui écraserait `data/access.key` ou `install.env`, ou même fichier que `FACET_CONFIG` | refus (code 5), rien n'est écrit |
+
+`FACET_CONFIG` et `FACET_LOG_DIR` suivent la même règle (`<root>/config/<nom>`, `<root>/logs`), et `FACET_CODE` doit désigner `--code`. Aucune restauration n'écrit dans la bibliothèque d'origine, ni à un chemin absolu d'origine : `verify-restore-path.sh` compare octets et dates de la base source avant et après. La destination doit être absente ou vide. Si la copie échoue en route, le script retire ce qu'il a créé et seulement cela, parents créés compris.
+
+Ce que le test prouve, avec des bibliothèques temporaires : pour chaque cas (nom par défaut, `library.db`, `librairies_scores.db`, chemins avec espaces, ancien chemin absolu, base hors racine, configuration et journaux hors racine), le **vrai lanceur** démarre une instance sur un port libre ; son fichier d'état et le processus reçoivent exactement la base restaurée, qui contient les lignes attendues, et le viewer reçoit la clé : 403 sans elle, 200 avec la clé restaurée. Le viewer du test est un remplaçant qui imite ce contrat, pas le vrai `viewer.py`. Limites : le port de l'`install.env` restauré est celui de la source. Une restauration à côté de l'original, tous deux lancés, entre en conflit de port tant qu'on ne change pas `FACET_PORT`. Un `DB_PATH` relatif n'est pas converti, il est refusé.
+
 ## Migrations de base
 
 `60f79c22..master` ne change pas le schéma. Revenir à cette référence n’exige pas de réécrire la base, et un code de cette référence peut rouvrir la base qu’il ouvrait déjà.
@@ -77,7 +93,7 @@ En deçà, ce n’est plus vrai. La bibliothèque a été ouverte par le viewer 
 À faire seulement le jour où une restauration est décidée. Les contrôler dans l’ordre :
 
 1. `git rev-parse HEAD` égale le SHA visé. `bash installer/mac/restore-snapshot.sh --check-bundle` sur l’application qui va servir quitte 0. Le bundle `60f79c22` ne passe pas ce contrôle.
-2. Le fichier de base configuré est toujours celui d’avant (même chemin, pas un fichier vide créé par un essai).
+2. Le fichier de base configuré est toujours celui d’avant (même chemin, pas un fichier vide créé par un essai). Après une restauration, `DB_PATH` résolu par le lanceur est le fichier restauré (voir le tableau ci-dessus), pas `data/library.db` par défaut.
 3. `data/access.key` est toujours là, mode `0600`. Ne pas l’afficher.
 4. Santé HTTP, sans imprimer la clé. Sans cookie ni en-tête : 403. Avec `X-Facet-Access-Key` ou le cookie `facet_access` posé par `/api/access` : 200. Un 200 sans clé veut dire que le processus n’a pas reçu `FACET_ACCESS_KEY` : ne pas effacer la clé, arrêter ce processus et relancer avec un bundle qui transmet la clé.
 5. Ouvrir la galerie dans l’app et confirmer qu’elle s’affiche. Le code HTTP ne suffit pas.

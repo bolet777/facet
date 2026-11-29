@@ -31,6 +31,7 @@ jobs:
         run: |
           bash installer/mac/verify-snapshot.sh
           bash installer/mac/verify-restore-access.sh
+          bash installer/mac/verify-restore-path.sh
           bash installer/mac/verify-update-integration.sh
           bash installer/mac/verify-update-guard.sh
       - name: Build a temporary WKWebView bundle

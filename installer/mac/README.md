@@ -129,6 +129,7 @@ Depuis la racine du clone. Ces trois-là ne quittent pas Facet.app :
 bash installer/mac/verify-launcher-config.sh
 bash installer/mac/verify-snapshot.sh
 bash installer/mac/verify-restore-access.sh
+bash installer/mac/verify-restore-path.sh        # base restaurée au chemin configuré, instance temporaire
 bash installer/mac/verify-access-webview.sh      # WKWebView temporaire, autre identifiant
 bash installer/mac/verify-update-integration.sh  # fork + amont temporaires
 bash installer/mac/verify-update-guard.sh        # clone et viewer temporaires
