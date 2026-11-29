@@ -15,6 +15,57 @@ Validation détaillée : [VALIDATION.md](VALIDATION.md) — distribution à tier
 4. `bash installer/mac/build-facet-app.sh` → `~/Applications/Facet.app` + `Quit Facet.command` (icône : `installer/mac/Facet.png` → `Facet.icns`)
 5. Glisser **Facet.app** dans le Dock.
 
+## Reconstruction et installation (`rebuild-deploy-mac.sh`)
+
+Pour reconstruire et réinstaller **cette** application WKWebView (celle de
+`installer/mac/`, identifiant `ca.bolet777.facet.viewer`) depuis le code local
+courant — sans aucun `git pull` / merge / push ni changement de branche :
+
+```bash
+bash rebuild-deploy-mac.sh           # → /Applications/Facet.app
+bash rebuild-deploy-mac.sh --open    # idem, puis lance l'application
+bash rebuild-deploy-mac.sh --dest ~/Applications/Facet.app
+```
+
+Le script, lançable depuis n'importe quel dossier, enchaîne :
+
+1. **Prérequis en lecture seule** : outils (dont `swiftc`, exigé — pas de repli
+   bash), résolution de `install.env` comme le lanceur (`FACET_INSTALL_ROOT`,
+   `FACET_CODE` doit être ce clone, base et config présentes). La bibliothèque
+   n'est ni ouverte ni modifiée à ce stade.
+2. **Arrêt propre** de l'application active concernée (Cmd+Q adressé au bundle
+   remplacé) et de son serveur géré via `launch-facet.sh stop` — jamais un
+   processus étranger.
+3. **Reconstruction** : `install.sh` (environnement Python, dépendances, client
+   Angular), puis `build-facet-app.sh` — mais vers un **emplacement
+   temporaire**, car ce dernier fait `rm -rf` sur sa destination avant de
+   compiler. Toute étape qui échoue arrête le script et préserve l'application
+   installée.
+4. **Vérification structurelle** du bundle stagé (binaire Mach-O, identifiant,
+   icône, ressources du lanceur). `--verify-launcher` lance en plus
+   `verify-launcher-webview.sh` ; il est désactivé par défaut car ce test
+   arrête/redémarre le serveur géré de la bibliothèque configurée.
+5. **Installation** : l'ancienne application est mise de côté à côté de la
+   destination, le nouveau bundle est substitué puis re-vérifié ; en cas
+   d'échec, l'ancienne est restaurée. `sudo` n'est demandé que pour déplacer
+   les bundles dans un parent non inscriptible (typiquement `/Applications`),
+   jamais pour compiler.
+
+**Ambiguïté `/Applications` ↔ `~/Applications`** : si l'autre emplacement
+canonique contient déjà cette application, le script explique la migration et,
+après une installation réussie, ne la supprime qu'avec `--migrate` (ou
+confirmation interactive). À défaut, il s'arrête avant de modifier quoi que ce
+soit. Astuce pour valider le parcours sans toucher aux installations
+canoniques : `bash rebuild-deploy-mac.sh --dest /tmp/Facet-test/Facet.app`
+(destination temporaire : l'application en cours n'est ni quittée ni remplacée,
+et `Quit Facet.command` n'est pas détourné). Options utiles : `--skip-client`
+(transmis à `install.sh`) et `--skip-install` (itérations rapides, venv et
+client supposés à jour).
+
+Ne pas confondre avec `macos/build-app.sh`, qui construit l'**autre**
+application (`io.github.ncoevoet.facet`, DMG autonome) : `rebuild-deploy-mac.sh`
+ne l'appelle jamais.
+
 ## Politique serveur
 
 | Situation | Comportement |
