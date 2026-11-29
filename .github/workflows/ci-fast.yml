@@ -1,0 +1,352 @@
+# Fork-only fast validation. Not the full suite, and not a required status.
+# Official CI remains .github/workflows/ci.yml. Differences: .github/FORK_CI.md.
+name: CI fast (fork)
+
+on:
+  push:
+    branches-ignore: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Fast — detect changed areas
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    outputs:
+      official_scope: ${{ steps.select.outputs.official_scope }}
+      official_client: ${{ steps.select.outputs.official_client }}
+      pytest_mode: ${{ steps.select.outputs.pytest_mode }}
+      schema_dts: ${{ steps.select.outputs.schema_dts }}
+      pytest_args: ${{ steps.select.outputs.pytest_args }}
+      angular: ${{ steps.select.outputs.angular }}
+      gaps: ${{ steps.select.outputs.gaps }}
+      reasons: ${{ steps.select.outputs.reasons }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Cancel obsolete full-suite runs of this branch
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+            --branch "$GITHUB_REF_NAME" --limit 50 \
+            --json databaseId,headSha,status \
+            --jq '.[] | select(.headSha != env.GITHUB_SHA and .status != "completed") | .databaseId')
+          for id in $ids; do
+            echo "Cancelling obsolete full-suite run $id"
+            gh run cancel "$id" || true
+          done
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            git fetch --no-tags --depth=1 origin master
+            if ! git diff --name-only origin/master...HEAD > "$RUNNER_TEMP/changed.txt"; then
+              git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            fi
+          else
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          fi
+          echo "Changed files:"
+          cat "$RUNNER_TEMP/changed.txt"
+          python scripts/ci_fast_select.py --list "$RUNNER_TEMP/changed.txt" --github-output "$GITHUB_OUTPUT"
+
+  lint:
+    name: Fast — lint, types, translations
+    # Same checks as the official Lint job. A failure here is a real Lint
+    # failure. Passing this job does not mean the full suite passed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install ruff==0.16.5 mypy==2.4.1
+      - run: ruff check . --select E,F,W --ignore E501
+      - name: Type check (ratchet against mypy-baseline.txt)
+        run: python scripts/check_mypy_ratchet.py
+      - name: docker-entrypoint.sh parses (sh -n)
+        run: sh -n docker-entrypoint.sh
+      - name: Forbid broken FastAPI auth mock pattern
+        run: |
+          if grep -rEn 'mock\.patch\([^)]*\.(require_[a-z_]+|get_optional_user)' tests/ ; then
+            echo "::error::Found broken Pattern A — mock.patch on module-level FastAPI auth dependencies."
+            echo "Use the conftest fixtures or app.dependency_overrides. See tests/conftest.py."
+            exit 1
+          fi
+      - name: Forbid Dockerfile COPY of untracked paths
+        run: |
+          set -f
+          fail=0
+          while IFS= read -r line; do
+            set -- $line
+            shift
+            srcs=(); from_stage=0
+            for tok in "$@"; do
+              case "$tok" in
+                --from=*) from_stage=1 ;;
+                --*) ;;
+                *) srcs+=("$tok") ;;
+              esac
+            done
+            [ "$from_stage" = 1 ] && continue
+            (( ${#srcs[@]} >= 2 )) || continue
+            unset 'srcs[${#srcs[@]}-1]'
+            for s in "${srcs[@]}"; do
+              if [ -z "$(git ls-files -- "$s")" ]; then
+                echo "::error file=Dockerfile::COPY source '$s' is not git-tracked."
+                fail=1
+              fi
+            done
+          done < <(grep -iE '^[[:space:]]*COPY[[:space:]]' Dockerfile)
+          [ "$fail" = 0 ]
+          exit $fail
+      - name: Every top-level module/package is packaged
+        run: python scripts/check_packaging.py
+      - name: The two dependency locks differ only in the sympy pin
+        run: |
+          strip() { grep -vE '^[[:space:]]*(#|$)' "$1"; }
+          if diff -q <(strip requirements.lock.txt) <(strip requirements.legacy.lock.txt) > /dev/null; then
+            echo "::error::the sympy pins must differ (issue #119)."
+            exit 1
+          fi
+          bad=$(diff <(strip requirements.lock.txt) <(strip requirements.legacy.lock.txt) | grep -E '^[<>]' | grep -vE '^[<>] sympy==[0-9]+(\.[0-9]+)*$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::locks must be identical outside the sympy pin."
+            echo "$bad"
+            exit 1
+          fi
+          base_sympy=$(grep -oE '^sympy==[0-9]+(\.[0-9]+)*$' requirements.lock.txt | cut -d= -f3)
+          legacy_sympy=$(grep -oE '^sympy==[0-9]+(\.[0-9]+)*$' requirements.legacy.lock.txt | cut -d= -f3)
+          if [ -z "$base_sympy" ] || [ -z "$legacy_sympy" ]; then
+            echo "::error::missing sympy pin."
+            exit 1
+          fi
+          if [ "$base_sympy" = "$legacy_sympy" ]; then
+            echo "::error::sympy pins must differ."
+            exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "$base_sympy" "$legacy_sympy" | sort -V | tail -1)" != "$base_sympy" ]; then
+            echo "::error::the base lock must carry the newer sympy pin."
+            exit 1
+          fi
+          optional_import_gated_packages=(send2trash)
+          for pkg in "${optional_import_gated_packages[@]}"; do
+            for lock in requirements.lock.txt requirements.legacy.lock.txt; do
+              if ! grep -qiE "^${pkg}==[0-9][^;]*\$" "$lock"; then
+                echo "::error::'${pkg}' is not pinned in ${lock}."
+                exit 1
+              fi
+            done
+          done
+      - name: dependabot.yml ignore lists are intact
+        run: |
+          assert_ignore_list() {
+            eco="$1"
+            expected="$2"
+            block=$(awk -v e="  - package-ecosystem: \"$eco\"" '$0==e{f=1; next} /^  - package-ecosystem: /{f=0} f' .github/dependabot.yml)
+            actual=$(echo "$block" | grep -E '^      - dependency-name: "' | sed -E 's/^      - dependency-name: "([^"]*)".*/\1/' | sort | tr '\n' ' ' | sed 's/ $//')
+            if [ "$actual" != "$expected" ]; then
+              echo "::error file=.github/dependabot.yml::$eco ignore list is {$actual}, expected {$expected}."
+              exit 1
+            fi
+          }
+          for eco in pip npm github-actions docker; do
+            count=$(grep -cE "^  - package-ecosystem: \"$eco\"\$" .github/dependabot.yml || true)
+            if [ "$count" != "1" ]; then
+              echo "::error file=.github/dependabot.yml::expected one \"$eco\" ecosystem, found $count."
+              exit 1
+            fi
+          done
+          assert_ignore_list pip "* datasets fsspec mpmath pyarrow pydantic-core sympy tokenizers"
+          assert_ignore_list docker "* pytorch/pytorch"
+      - name: Translation bundles agree with en.json
+        run: python scripts/audit_i18n.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+      - name: keys.ts is regenerated from en.json
+        run: |
+          node client/scripts/gen-i18n-keys.mjs
+          if ! git diff --exit-code client/src/app/core/i18n/keys.ts; then
+            echo "::error file=client/src/app/core/i18n/keys.ts::keys.ts is out of date with i18n/translations/en.json."
+            exit 1
+          fi
+      - name: Icon-only buttons have an accessible name
+        run: node client/scripts/check-icon-button-labels.mjs
+      - run: node --test client/scripts/check-icon-button-labels.test.mjs
+      - name: Icon names exist in the shipped font
+        run: node client/scripts/check-icon-ligatures.mjs
+      - run: node --test client/scripts/check-icon-ligatures.test.mjs
+      - run: npm ci --no-audit --no-fund
+        working-directory: client
+      - run: npx ng lint
+        working-directory: client
+      - name: Typecheck the client
+        working-directory: client
+        run: |
+          npx tsc --noEmit -p tsconfig.app.json
+          npx tsc --noEmit -p tsconfig.spec.json
+
+  python:
+    name: Fast — Python (targeted, not the full suite)
+    needs: changes
+    if: needs.changes.outputs.pytest_mode != 'none' || needs.changes.outputs.schema_dts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install ExifTool for real metadata round trips
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libimage-exiftool-perl
+          exiftool -ver
+      - name: Install test dependencies
+        run: pip install -r requirements.ci.txt
+      - name: Run the selected tests
+        env:
+          MODE: ${{ needs.changes.outputs.pytest_mode }}
+          ARGS: ${{ needs.changes.outputs.pytest_args }}
+        run: |
+          set -euo pipefail
+          echo "::notice::Fast Python selection only. This does not report the Python Tests status and does not run Windows."
+          if [ "$MODE" = "cross-file" ]; then
+            python -m pytest -n 4 --tb=short -q --timeout=600 -m cross_file
+          elif [ "$MODE" = "targeted" ]; then
+            mapfile -t nodes < <(printf '%s\n' "$ARGS")
+            filtered=()
+            for node in "${nodes[@]}"; do
+              [ -n "$node" ] && filtered+=("$node")
+            done
+            if [ "${#filtered[@]}" -eq 0 ]; then
+              echo "::error::targeted mode produced no pytest nodes."
+              exit 1
+            fi
+            printf 'node: %s\n' "${filtered[@]}"
+            python -m pytest -n 4 --tb=short -q --timeout=600 "${filtered[@]}"
+          elif [ "${{ needs.changes.outputs.schema_dts }}" != "true" ]; then
+            echo "::error::no pytest selection."
+            exit 1
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: schema.d.ts is regenerated from the live OpenAPI schema
+        env:
+          PYTHON: python
+        run: npm run gen:api
+        working-directory: client
+      - name: schema.d.ts is up to date
+        run: |
+          if ! git ls-files --error-unmatch client/src/app/core/api/schema.d.ts > /dev/null 2>&1; then
+            echo "::error file=client/src/app/core/api/schema.d.ts::schema.d.ts is not tracked by git."
+            exit 1
+          fi
+          if ! git diff --exit-code client/src/app/core/api/schema.d.ts; then
+            echo "::error file=client/src/app/core/api/schema.d.ts::schema.d.ts is out of date. Run 'cd client && npm run gen:api'."
+            exit 1
+          fi
+
+  angular:
+    name: Fast — Angular (targeted, not the full suite)
+    needs: changes
+    if: needs.changes.outputs.angular != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Run the selected specs
+        env:
+          ANGULAR: ${{ needs.changes.outputs.angular }}
+        run: |
+          set -euo pipefail
+          echo "::notice::Targeted Angular specs only. The rest of the Angular suite was not run."
+          mapfile -t specs < <(printf '%s\n' "$ANGULAR")
+          args=()
+          for spec in "${specs[@]}"; do
+            [ -n "$spec" ] || continue
+            args+=(--include "$spec")
+          done
+          if [ "${#args[@]}" -eq 0 ]; then
+            echo "::error::Angular job started with no specs."
+            exit 1
+          fi
+          printf 'include: %s\n' "${args[@]}"
+          npx ng test "${args[@]}"
+
+  summary:
+    name: Fast validation (not the full suite)
+    needs: [changes, lint, python, angular]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report what ran and what did not
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          LINT: ${{ needs.lint.result }}
+          PYTHON: ${{ needs.python.result }}
+          ANGULAR: ${{ needs.angular.result }}
+          SCOPE: ${{ needs.changes.outputs.official_scope }}
+          MODE: ${{ needs.changes.outputs.pytest_mode }}
+          GAPS: ${{ needs.changes.outputs.gaps }}
+          REASONS: ${{ needs.changes.outputs.reasons }}
+        run: |
+          set -u
+          {
+            echo "## Fast validation only"
+            echo
+            echo "This run is not the full suite. It does not report \`Python Tests\` or \`Python Tests (Windows)\`."
+            echo
+            echo "Official change detection for this diff would set scope=\`${SCOPE:-unknown}\`."
+            echo "Not run here: the four full Linux shards, the Windows shards, Playwright, and the dependency-lock dry run."
+            echo "A manual full run is \`gh workflow run ci.yml --ref <branch>\`. Pushing \`master\` runs that suite on its own."
+            echo
+            echo "### Jobs"
+            echo "- detect: ${CHANGES}"
+            echo "- lint, types, translations: ${LINT}"
+            echo "- python (${MODE:-none}): ${PYTHON}"
+            echo "- angular targeted: ${ANGULAR}"
+            echo
+            echo "### Selection"
+            echo "${REASONS:-}"
+            echo
+            echo "### Paths with no targeted test"
+            echo "${GAPS:-none}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          fail=0
+          [ "$CHANGES" = "success" ] || fail=1
+          [ "$LINT" = "success" ] || fail=1
+          if [ "$PYTHON" != "success" ] && [ "$PYTHON" != "skipped" ]; then fail=1; fi
+          if [ "$ANGULAR" != "success" ] && [ "$ANGULAR" != "skipped" ]; then fail=1; fi
+          exit "$fail"
