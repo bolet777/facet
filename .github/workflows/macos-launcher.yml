@@ -7,12 +7,14 @@ on:
     paths:
       - "installer/mac/**"
       - "rebuild-deploy-mac.sh"
+      - "update-facet-mac.sh"
       - ".github/workflows/macos-launcher.yml"
   push:
     branches: [master]
     paths:
       - "installer/mac/**"
       - "rebuild-deploy-mac.sh"
+      - "update-facet-mac.sh"
       - ".github/workflows/macos-launcher.yml"
 
 permissions:
@@ -50,6 +52,8 @@ jobs:
             run: |
               bash installer/mac/verify-update-integration.sh
               bash installer/mac/verify-update-guard.sh
+          - name: Update orchestrator
+            run: bash installer/mac/verify-update-orchestrator.sh
           - name: Update recovery (base)
             run: bash installer/mac/verify-update-recovery.sh base
           - name: Update recovery (after-merge)

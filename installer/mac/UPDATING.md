@@ -8,6 +8,61 @@ Branche produit : `master`. Ne pas pousser vers `upstream`. Ne pousser `origin/m
 
 Retour arrière : [ROLLBACK.md](ROLLBACK.md). Restaurer seulement le `.app` ne suffit pas.
 
+## Commande unique
+
+```bash
+bash update-facet-mac.sh
+```
+
+Depuis n’importe quel dossier. La configuration est celle du lanceur : `~/.config/facet/install.env`, puis la bibliothèque. `FACET_CODE` et `FACET_INSTALL_ROOT` n’ont pas à être exportés. Le code lu doit être le clone qui contient la commande, sur `master`, avec les remotes `origin` et `upstream`.
+
+Cette commande **récupère `upstream/master` et l’intègre au fork**. Elle ne remplace pas `master` par l’amont, ne fait pas `reset --hard`, et ne pousse ni vers `origin` ni vers `upstream`. `git push origin master` reste une action séparée, après le contrôle manuel de la galerie.
+
+`bash rebuild-deploy-mac.sh` est l’autre commande : elle reconstruit et réinstalle **le code déjà présent** dans le clone. Elle ne fait ni `git fetch`, ni fusion, ni push.
+
+Parcours de `update-facet-mac.sh` :
+
+1. Dépôt, branche `master`, remotes, outils, configuration, et absence d’une bascule déjà en cours.
+2. Verrou `<git>/facet-orch.lock.d`. Une seconde invocation s’arrête.
+3. `git fetch upstream master` sans déplacer HEAD. Si l’amont est déjà dans `master` : message « Rien à intégrer », Facet reste lancé, aucune sauvegarde, aucune fusion.
+4. `snapshot-install.sh`, puis contrôle de `COMPLETE`, du SHA, du bundle copié et de `PRAGMA integrity_check`. Les secrets ne sont pas affichés.
+5. `prepare-update.sh` dans un worktree hors du clone : fusion, vérification isolée, construction du client si `client/` ou `i18n/` change.
+6. Compilation Swift du résultat dans un dossier temporaire, avant d’arrêter Facet, lorsque `build-facet-app.sh` est dans ce résultat. Ni pytest ni `ng test`.
+7. Arrêt de l’application dont l’exécutable est ce bundle, `switch-update.sh --hold`, puis `rebuild-deploy-mac.sh --dest /Applications/Facet.app --skip-client --keep-previous`. `--skip-install` seulement si les fichiers de dépendances Python n’ont pas changé. `sudo` seulement pour déplacer un bundle dans un parent non inscriptible.
+8. Contrôle : HEAD, `client/dist` et `FacetBuildCommit` sont le même commit. Puis relance par le lanceur du clone. `/health` répond 403 sans la clé et 200 avec ; la clé n’est pas affichée. `--release` retire le journal, l’ancien bundle est supprimé, et `/Applications/Facet.app` est ouvert.
+9. Bilan : versions, sauvegarde, tests, résultat, contrôles encore manuels.
+
+| Situation | Code |
+|-----------|------|
+| Rien à intégrer, ou mise à jour terminée | 0 |
+| Refus ou échec | 1 |
+| Modifications locales | 2 |
+| Conflit, worktree conservé | 3 |
+| `db/schema.py` a changé, décision demandée avant la bascule | 4 |
+
+Reprise, avec les mêmes `--code`, `--root` et `--bundle` que le bilan :
+
+```bash
+bash update-facet-mac.sh --continue                 # conflit résolu (git add dans le worktree)
+bash update-facet-mac.sh --abort                    # abandonne la préparation ; garde la sauvegarde
+bash update-facet-mac.sh --resume                   # reprend après une interruption
+bash update-facet-mac.sh --rollback                 # annule une bascule encore tenue ; ne relance pas
+bash update-facet-mac.sh --acknowledge-migration    # accepte de basculer un schéma, sans migrer ni démarrer
+```
+
+Limites de cette commande :
+
+- Le venv n’est pas dans la transaction. S’il a changé, `install.sh` ne tourne qu’après la bascule, dans l’installation en service. Revenir au code précédent ne restaure pas les paquets. Le gel pip de la sauvegarde n’est pas une restauration vérifiée, et seulement quand le Python configuré est le venv du clone.
+- Aucune migration automatique. Un changement de `db/schema.py` arrête avant la bascule : le démarrage du viewer appelle `init_database`. `--acknowledge-migration` bascule le code et le bundle, ne lance pas `database.py`, ne démarre pas Facet, et **garde le journal** pour que le lanceur refuse ce démarrage. L’ancien bundle est conservé. Après une migration lancée à la main, `switch-update.sh --release` retire le journal. Avant ça, `--rollback` revient au code, au client et au bundle précédents.
+- Pas de déploiement dans `~/Applications`, et pas de `--migrate` automatique si les deux emplacements existent.
+- Pas de push.
+- Deux `switch-update.sh` lancés directement ne sont toujours pas verrouillés entre eux.
+- La construction Swift a lieu deux fois : une fois avant l’arrêt, une fois dans `rebuild-deploy-mac.sh` pour graver le commit basculé dans le bundle.
+- `restore-snapshot.sh` écrit dans un dossier vide. Il ne remplace ni `/Applications` ni une bibliothèque déjà remplie.
+- Le contrôle de la galerie reste manuel.
+
+Les sections suivantes décrivent les scripts que cette commande appelle. On ne les enchaîne à la main que pour reprendre un cas qu’elle a laissé en suspens.
+
 ## Sauvegarde avant une mise à jour
 
 Depuis la racine du clone, avec le dossier bibliothèque explicite. Le script ne lit pas `~/.config/facet` et n’écrit rien dans le clone :
@@ -84,7 +139,7 @@ Le code (git) et le client (`client/dist`, hors git) ne peuvent pas changer en u
 2. Le journal est écrit (anciens et nouveaux commits, empreintes de l’ancien et du nouveau client), puis le viewer identifié s’arrête.
 3. Fast-forward du code.
 4. L’ancien `client/dist` est mis de côté (renommage), le nouveau prend sa place (renommage).
-5. Validation : le commit est le nouveau, `client/dist` a l’empreinte du client préparé et son `index.html`. Alors seulement : le worktree, le reçu, l’ancien client et le journal sont supprimés.
+5. Validation : le commit est le nouveau, `client/dist` a l’empreinte du client préparé et son `index.html`. Sans `--hold`, le worktree, le reçu, l’ancien client et le journal sont alors supprimés. `--hold` s’arrête là et les conserve ; `--release` les retire, `--rollback` revient à l’ancienne version. `--check-consistent` ne fait que lire.
 
 Chaque étape se déduit de l’état réel (HEAD, dossiers de transit), pas du seul journal, donc une reprise fonctionne aussi après un `kill -9`.
 
@@ -108,9 +163,9 @@ bash installer/mac/switch-update.sh --code "$FACET_CODE" --root "$FACET_INSTALL_
 
 Les deux commandes gardent vos modifications locales : l’annulation du code utilise `git reset --keep` (jamais `--hard`), qui refuse sans rien changer si une modification locale porte sur un fichier que la mise à jour a modifié. Le message dit alors de la mettre de côté, ou de terminer avec `--resume`. Si `HEAD` n’est ni l’ancien ni le nouveau commit (quelqu’un a commité entre-temps), les deux s’arrêtent sans rien changer et gardent le journal. `--rollback` conserve la préparation et son reçu : une nouvelle tentative reste possible. Il ne défait pas une migration de base : voir [ROLLBACK.md](ROLLBACK.md).
 
-Tant que le journal existe, `launch-facet.sh run` et `app` refusent de démarrer. **Cette garde est dans le lanceur du clone ; le bundle `Facet.app` embarque une copie figée.** Un bundle construit avant ce changement ne la contient pas : tant qu’il n’est pas reconstruit (`bash rebuild-deploy-mac.sh`), ouvrir l’application pendant une bascule interrompue peut servir code et client de versions différentes. Ne l’ouvrez pas avant `--resume` ou `--rollback`.
+Tant que le journal existe, `launch-facet.sh run` et `app` refusent de démarrer. La seule exception est la sonde de `update-facet-mac.sh` : elle démarre le viewer le temps de le contrôler, et seulement lorsque le commit et le client sont déjà ceux du journal. **Cette garde est dans le lanceur du clone ; le bundle `Facet.app` embarque une copie figée.** Un bundle construit avant ce changement ne la contient pas : tant qu’il n’est pas reconstruit (`bash rebuild-deploy-mac.sh`), ouvrir l’application pendant une bascule interrompue peut servir code et client de versions différentes. Ne l’ouvrez pas avant `--resume` ou `--rollback`.
 
-Limites : pas de verrou entre deux `switch-update.sh` lancés en même temps. Le venv n’est pas dans la transaction (`bash install.sh` ensuite si les dépendances changent). Après une bascule réussie, l’ancien client est supprimé : revenir en arrière passe alors par une sauvegarde de [ROLLBACK.md](ROLLBACK.md), pas par ce script. Les renommages ne sont pas synchronisés sur disque (`fsync`) : une coupure de courant pendant la bascule n’est pas couverte par les tests, seulement l’arrêt du processus.
+Limites : pas de verrou entre deux `switch-update.sh` lancés en même temps. `update-facet-mac.sh` a le sien, et il tient le journal (`--hold`) jusqu’au contrôle du bundle. Le venv n’est pas dans la transaction (`bash install.sh` ensuite si les dépendances changent). Sans `--hold`, une bascule réussie supprime l’ancien client : revenir en arrière passe alors par une sauvegarde de [ROLLBACK.md](ROLLBACK.md). Avec `--hold`, `--rollback` reste possible tant que `--release` n’a pas retiré le journal. Les renommages ne sont pas synchronisés sur disque (`fsync`) : une coupure de courant pendant la bascule n’est pas couverte par les tests, seulement l’arrêt du processus.
 
 ## Tests qui ne remplacent pas l’application installée
 
@@ -126,6 +181,7 @@ Ils ne font pas `pkill` sur Facet et n’écrivent pas dans `/Applications`.
 | `bash installer/mac/verify-update-integration.sh` | Dépôts fork et amont temporaires : fusion indépendante, conflit récupérable, échec de vérification ou de construction, historiques sans ancêtre commun, bascule du résultat en fast-forward. Ne vise pas le port 5001. |
 | `bash installer/mac/verify-update-guard.sh` | Clone et viewer temporaires : modifications locales, échec de construction, bascule. Ne vise pas le port 5001. |
 | `bash installer/mac/verify-update-recovery.sh` | Clones et viewers temporaires (une trentaine, ~2 min) : échec ou arrêt brutal à chaque étape de la bascule et de sa reprise, vérification du commit, de l’empreinte de `client/dist` et du serveur, puis `--resume` ou `--rollback`. Le `npm` de ce test est un remplaçant. Un argument (`base`, `after-merge`, `mid-swap`, `before-validate`, `recover`, `local`) n’en lance qu’un groupe ; la CI les lance en parallèle, chaque appel du lanceur coûtant plusieurs secondes sur un runner. |
+| `bash installer/mac/verify-update-orchestrator.sh` | `update-facet-mac.sh` sur des dépôts, bibliothèques et bundles temporaires : rien à intégrer, fusion qui garde un ajout du fork, conflit puis reprise ou abandon, sauvegarde ou vérification en échec, deux invocations, bascule et installation en échec, dépendances et schéma, reprise après arrêt. Ne vise pas le port 5001 ni `/Applications`. |
 | `(cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')` | Tests Angular de téléchargement. Compile les sources. Ne produit pas le `dist` servi par l’app. |
 | `bash installer/mac/verify-webview-repro.sh` | Lots, annulation, fichier unique et CSV dans un bundle temporaire (autre identifiant). Fenêtres de test, pas l’app installée. |
 | `bash installer/mac/verify-launcher-isolated.sh` | Lanceur sur une base `/tmp` et le port 58997, avec le venv du clone. Ne vise pas le port de la bibliothèque. Un second `viewer.py` démarre le temps du test. |
@@ -141,7 +197,8 @@ Le test client n’a pas besoin d’un `ng build` préalable. `verify-webview-re
 | `bash installer/mac/verify-launcher.sh` | `stop` puis relance le viewer **de la bibliothèque configurée**. |
 | `bash installer/mac/verify-launcher-webview.sh` | Même chose, mode webview. |
 | `bash installer/mac/verify-launcher-library.sh` | Lit le nombre de photos de la base configurée. Ne la modifie pas, mais ce n’est pas un test isolé. |
-| `bash rebuild-deploy-mac.sh` | Quitte Facet.app, lance `install.sh`, remplace `/Applications/Facet.app`. |
+| `bash update-facet-mac.sh` | Récupère `upstream/master`, l’intègre au fork, quitte Facet et remplace `/Applications/Facet.app`. Aucun push. Ne pas la lancer pour un essai : le test isolé est `verify-update-orchestrator.sh`. |
+| `bash rebuild-deploy-mac.sh` | Reconstruit le code local déjà présent, quitte Facet.app, lance `install.sh`, remplace `/Applications/Facet.app`. Aucun `git fetch`, aucune fusion, aucun push. |
 | `bash installer/mac/launch-facet.sh stop` | Arrête le viewer géré de la bibliothèque configurée. |
 | `bash installer/mac/switch-update.sh --root …` | Arrête le viewer de ce `--root` seulement, puis fast-forward. |
 

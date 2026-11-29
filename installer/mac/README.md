@@ -75,6 +75,12 @@ Ne pas confondre avec `macos/build-app.sh`, qui construit l'**autre**
 application (`io.github.ncoevoet.facet`, DMG autonome) : `rebuild-deploy-mac.sh`
 ne l'appelle jamais.
 
+## Mise à jour depuis l'amont (`update-facet-mac.sh`)
+
+`bash update-facet-mac.sh`, à la racine du clone, **récupère `upstream/master` et l'intègre au fork**, puis réinstalle `/Applications/Facet.app`. Elle s'utilise depuis n'importe quel dossier. Elle résout la bibliothèque comme le lanceur, sans exiger que `FACET_CODE` ou `FACET_INSTALL_ROOT` soient déjà exportés.
+
+Ce n'est pas `rebuild-deploy-mac.sh`. Celui-ci reconstruit le code déjà présent dans le clone : aucun `git fetch`, aucune fusion, aucun push. `update-facet-mac.sh` fait la récupération et la fusion, puis appelle `rebuild-deploy-mac.sh` seulement pour installer le résultat. Elle ne pousse pas. Elle ne déploie pas dans `~/Applications`. Le détail, les reprises (`--continue`, `--abort`, `--resume`, `--rollback`, `--acknowledge-migration`) et les limites (venv hors transaction, pas de migration automatique) sont dans [UPDATING.md](UPDATING.md).
+
 ## Politique serveur
 
 | Situation | Comportement |
@@ -134,6 +140,7 @@ bash installer/mac/verify-access-webview.sh      # WKWebView temporaire, autre i
 bash installer/mac/verify-update-integration.sh  # fork + amont temporaires
 bash installer/mac/verify-update-guard.sh        # clone et viewer temporaires
 bash installer/mac/verify-update-recovery.sh     # bascule interrompue puis reprise ou retour, ~2 min
+bash installer/mac/verify-update-orchestrator.sh # update-facet-mac.sh, dépôts temporaires seulement
 bash installer/mac/verify-webview-repro.sh
 bash installer/mac/verify-launcher-isolated.sh   # second viewer, base /tmp, port 58997
 ```
