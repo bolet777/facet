@@ -20,14 +20,21 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   cat <<'EOF'
 Usage:
-  bash installer/mac/switch-update.sh --code DIR --prepared DIR --root DIR
-  bash installer/mac/switch-update.sh --code DIR --root DIR --resume
+  bash installer/mac/switch-update.sh --code DIR --prepared DIR --root DIR [--hold]
+  bash installer/mac/switch-update.sh --code DIR --root DIR --resume [--hold]
   bash installer/mac/switch-update.sh --code DIR --root DIR --rollback
+  bash installer/mac/switch-update.sh --code DIR --root DIR --release
+  bash installer/mac/switch-update.sh --code DIR --root DIR --check-consistent
 
 Fast-forward du clone --code vers le commit du worktree --prepared, et remplacement
 de client/dist par le client construit dans ce worktree. --root est la bibliothèque
 de l'instance à arrêter. Le script ne lit pas ~/.config/facet et ne relance jamais
 l'application.
+
+--hold valide la bascule mais garde le journal et la préparation, pour qu'un échec
+ultérieur (bundle, vérifications) puisse encore --rollback. --release retire le
+journal une fois la combinaison publiée. --check-consistent quitte 0 sans rien
+écrire quand HEAD et le client sont déjà ceux du journal.
 
 Refuse, sans reset ni clean et sans arrêter quoi que ce soit :
   - un clone ou une préparation avec des modifications locales
@@ -53,6 +60,7 @@ CODE=""
 PREPARED=""
 ROOT=""
 MODE="switch"
+HOLD=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -61,6 +69,9 @@ while [[ $# -gt 0 ]]; do
     --root) ROOT="${2:-}"; shift 2 ;;
     --resume) MODE="resume"; shift ;;
     --rollback) MODE="rollback"; shift ;;
+    --release) MODE="release"; shift ;;
+    --check-consistent) MODE="check"; shift ;;
+    --hold) HOLD=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Option inconnue: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -73,7 +84,7 @@ if [[ "$MODE" == switch ]]; then
   [[ -n "$PREPARED" ]] || die "--prepared est obligatoire"
   [[ -d "$PREPARED" ]] || die "un des dossiers est absent"
 else
-  [[ -z "$PREPARED" ]] || die "--prepared ne s'utilise pas avec --resume ni --rollback : le journal le connaît"
+  [[ -z "$PREPARED" ]] || die "--prepared ne s'utilise pas avec --$MODE : le journal le connaît"
 fi
 [[ -d "$CODE" && -d "$ROOT" ]] || die "un des dossiers est absent"
 [[ -f "$ROOT/install.env" ]] || die "install.env absent dans $ROOT"
@@ -238,6 +249,14 @@ apply() {
     [[ ! -d "$NEXT" ]] || die "validation: le client est encore en transit"
   fi
 
+  # The orchestrator still has to install the bundle. Keep the journal so a later
+  # failure can --rollback; --release drops it once that combination is confirmed.
+  if [[ "$HOLD" -eq 1 ]]; then
+    ARMED=0
+    echo "Bascule tenue : $(git -C "$CODE_TOP" rev-parse HEAD). Le journal reste jusqu'à --release ou --rollback."
+    return 0
+  fi
+
   local prepared
   prepared="$(jget prepared)"
   if [[ -n "$prepared" && -d "$prepared" ]]; then
@@ -300,7 +319,52 @@ rollback() {
   echo "Retour à l'ancienne version : $(git -C "$CODE_TOP" rev-parse HEAD). La préparation est conservée pour une nouvelle tentative. Le viewer n'a pas été relancé."
 }
 
+# Read-only. Exit 0 when the journal's new commit and client are already in place.
+check_consistent() {
+  [[ -f "$JOURNAL" ]] || exit 1
+  local to staged new_hash head
+  to="$(jget to)"
+  staged="$(jget staged_client)"
+  new_hash="$(jget new_hash)"
+  [[ -n "$to" ]] || exit 1
+  head="$(git -C "$CODE_TOP" rev-parse HEAD)"
+  [[ "$head" == "$to" ]] || exit 1
+  if [[ "$staged" == 1 ]]; then
+    [[ -f "$DIST/client/browser/index.html" ]] || exit 1
+    [[ "$(tree_hash "$DIST")" == "$new_hash" ]] || exit 1
+    [[ ! -d "$NEXT" ]] || exit 1
+  fi
+  exit 0
+}
+
+# Drop the journal after a held switch, once code and client match its new side.
+# Does not stop the viewer and does not move HEAD.
+release_journal() {
+  [[ -f "$JOURNAL" ]] || die "aucun journal à retirer"
+  local to staged new_hash head prepared
+  to="$(jget to)"
+  staged="$(jget staged_client)"
+  new_hash="$(jget new_hash)"
+  head="$(git -C "$CODE_TOP" rev-parse HEAD)"
+  [[ "$head" == "$to" ]] || die "HEAD ($head) n'est pas le commit tenu ($to). Journal conservé."
+  if [[ "$staged" == 1 ]]; then
+    [[ -f "$DIST/client/browser/index.html" ]] || die "validation: client/dist n'a pas index.html. Journal conservé."
+    [[ "$(tree_hash "$DIST")" == "$new_hash" ]] || die "validation: client/dist n'est pas le client préparé. Journal conservé."
+  fi
+  prepared="$(jget prepared)"
+  if [[ -n "$prepared" && -d "$prepared" ]]; then
+    git -C "$CODE_TOP" worktree remove --force "$prepared"
+  fi
+  if [[ -n "$prepared" ]]; then
+    rm -f "${prepared}.ready"
+  fi
+  drop_transaction
+  echo "Journal retiré : $(git -C "$CODE_TOP" rev-parse HEAD)"
+}
+
 case "$MODE" in
+  check) check_consistent ;;
+  release) release_journal; exit 0 ;;
   resume) recover_prelude; apply; exit 0 ;;
   rollback) recover_prelude; rollback; exit 0 ;;
 esac

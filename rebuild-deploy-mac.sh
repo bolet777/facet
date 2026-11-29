@@ -4,7 +4,7 @@
 #
 # Usage : bash rebuild-deploy-mac.sh [--dest PATH] [--open] [--migrate]
 #                                    [--skip-client | --skip-install]
-#                                    [--verify-launcher]
+#                                    [--verify-launcher] [--keep-previous]
 #
 # Principe : install.sh (environnement Python + dépendances + client Angular)
 # et installer/mac/build-facet-app.sh (application Swift, icône, ressources)
@@ -36,6 +36,7 @@ MIGRATE=0
 SKIP_INSTALL=0
 SKIP_CLIENT=0
 VERIFY_LAUNCHER=0
+KEEP_PREVIOUS=0
 
 usage() {
   cat <<'EOF'
@@ -66,6 +67,9 @@ Options:
                      l'arrête. Il est donc désactivé par défaut ; la
                      vérification structurelle du bundle, elle, est toujours
                      exécutée et ne touche ni la bibliothèque ni le serveur.
+  --keep-previous    Après une installation vérifiée, ne supprime pas la copie
+                     de l'application précédente. Affiche PREVIOUS_BUNDLE=<chemin>
+                     pour qu'un appelant puisse la remettre en place.
   -h, --help         Affiche cette aide
 EOF
 }
@@ -80,6 +84,7 @@ while [[ $# -gt 0 ]]; do
     --skip-install)    SKIP_INSTALL=1; shift ;;
     --skip-client)     SKIP_CLIENT=1; shift ;;
     --verify-launcher) VERIFY_LAUNCHER=1; shift ;;
+    --keep-previous)   KEEP_PREVIOUS=1; shift ;;
     -h|--help)         usage; exit 0 ;;
     *) echo "Erreur: option inconnue: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -631,9 +636,13 @@ if [[ -z "$OTHER_APP" ]]; then
   retire_legacy_quit_cmd
 fi
 
-# Installation vérifiée : la copie de secours de l'ancienne version est soldée.
+# Installation vérifiée : la copie de secours de l'ancienne version est soldée,
+# sauf si l'appelant doit encore pouvoir la remettre (--keep-previous).
 if [[ -n "$BACKUP_PATH" && ( -e "$BACKUP_PATH" || -L "$BACKUP_PATH" ) ]]; then
-  if run_priv "$SUDO_DEST" rm -rf -- "$BACKUP_PATH"; then
+  if [[ "$KEEP_PREVIOUS" -eq 1 ]]; then
+    info "Ancienne application conservée : $BACKUP_PATH"
+    printf 'PREVIOUS_BUNDLE=%s\n' "$BACKUP_PATH"
+  elif run_priv "$SUDO_DEST" rm -rf -- "$BACKUP_PATH"; then
     BACKUP_PATH=""
   else
     warn "Copie de secours non supprimée (à retirer manuellement) : $BACKUP_PATH"

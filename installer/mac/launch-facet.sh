@@ -157,9 +157,19 @@ _facet_reuse_ui() {
 _facet_prepare_start() {
   local journal
   if journal="$(_facet_update_journal)"; then
-    _facet_log "start refused: unfinished update ($journal)"
-    _facet_notify "Facet" "Une mise à jour est interrompue : le code et le client peuvent ne pas correspondre. Terminez-la ou annulez-la avec switch-update.sh --resume ou --rollback (voir UPDATING.md)."
-    exit 1
+    # The update command verifies a held switch before it drops the journal.
+    # That probe may start only when HEAD and the client already match the new side.
+    local allow=0
+    if [[ "${FACET_ORCH_PUBLISHING:-}" == 1 ]] \
+      && bash "$SCRIPT_DIR/switch-update.sh" --code "$FACET_CODE" --root "$FACET_INSTALL_ROOT" --check-consistent >/dev/null 2>&1; then
+      allow=1
+    fi
+    if [[ "$allow" -eq 0 ]]; then
+      _facet_log "start refused: unfinished update ($journal)"
+      _facet_notify "Facet" "Une mise à jour est interrompue : le code et le client peuvent ne pas correspondre. Terminez-la ou annulez-la avec switch-update.sh --resume ou --rollback (voir UPDATING.md)."
+      exit 1
+    fi
+    _facet_log "start allowed: held update is consistent ($journal)"
   fi
   if ! _facet_acquire_start_lock; then
     _facet_notify "Facet" "Un autre lancement est en cours. Réessayez dans un instant."
