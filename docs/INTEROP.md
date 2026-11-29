@@ -186,6 +186,8 @@ Then keep working in Capture One without automatic sync. To bring saved XMP back
 
 ## digiKam
 
+For tag assignments stored **only in the digiKam catalog** (not written to files), use Facet’s read-only catalog connector: preview and import with `python facet.py --import-digikam-tags` — see [DIGIKAM.md](DIGIKAM.md). Sidecar round-trips below are unchanged.
+
 digiKam's [sidecar settings](https://docs.digikam.org/en/setup_application/metadata_settings.html#sidecars-settings) use one naming: `filename.ext.xmp` by default, or `filename.xmp` with **Sidecar file names are compatible with commercial programs** enabled. It does not try both.
 
 - **Facet → digiKam:** use the full-name setting, enable **Read from sidecar files**, reread metadata from the files, and check the fields.

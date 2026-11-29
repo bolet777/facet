@@ -101,6 +101,12 @@ On a CUDA GPU, once a chunk is decoded the same decode worker starts on the firs
 | `python facet.py --import-sidecars --sidecar-naming basename` | Read `<image>.xmp` (extension removed); refuse shared basenames |
 | `python facet.py --import-sidecars --sidecar-naming auto` | Accept either naming; skip a photo that has both |
 | `python facet.py --import-sidecars --overwrite-manual-gps` | Replace manual GPS already set in Facet with the sidecar's |
+| `python facet.py --import-digikam-tags --dry-run` | Preview digiKam catalog tag assignments (Facet DB read-only; digiKam DB `mode=ro`); JSON stats, no writes |
+| `python facet.py --import-digikam-tags` | Import tag assignments from a digiKam `digikam4.db` into Facet (separate from AI tags); see [DIGIKAM.md](DIGIKAM.md) |
+| `python facet.py --import-digikam-tags /path` | Limit import to Facet photos under a path prefix |
+| `python facet.py --import-digikam-tags --digikam-catalog-id ID --digikam-db FILE` | Stable catalog identity and digiKam database path (overrides `digikam.catalogs` in config) |
+| `python facet.py --import-digikam-tags --digikam-root-map '{"\/DK\/root":"\/Volumes\/Photos"}'` | Map digiKam album roots to absolute filesystem paths Facet uses |
+| `python facet.py --import-digikam-tags --reconcile-digikam-tags` | Remove Facet digiKam assignments missing from the catalog (never AI or manual); preview with `--dry-run` |
 | `python facet.py --export-sidecars` | Write or merge `<image>.xmp` sidecars for all photos |
 | `python facet.py --export-sidecars /path --reconcile-keywords` | Also remove Facet-owned keywords no longer present (needs ExifTool) |
 | `python facet.py --export-sidecars /path` | Export sidecars only for photos under a path |
@@ -217,7 +223,7 @@ These update metrics or derive new data without re-running the full scoring pipe
 | `python facet.py --compute-recommendations --apply-recommendations` | Auto-apply scoring fixes |
 | `python facet.py --compute-recommendations --simulate` | Preview projected changes |
 
-**`--dry-run`** previews scans, `--import-sidecars`, `--detect-moments` / `--recompute-moments`, `--detect-junk` / `--recompute-junk`, `--recompute-silhouette` and `--immich-sync`. Stored-data previews open the existing database read-only and do not migrate its schema or change its journal mode. Other commands that write the database, config, exports or reports refuse `--dry-run` with exit code 2 before dispatch; this includes GPS extraction/rescanning, model recomputation/training, face clustering, recommendations and sidecar exports. Run those commands without `--dry-run` only when you intend to apply them. `--auto-cull` has its own preview-by-default workflow below.
+**`--dry-run`** previews scans, `--import-sidecars`, `--import-digikam-tags` (including `--reconcile-digikam-tags`), `--detect-moments` / `--recompute-moments`, `--detect-junk` / `--recompute-junk`, `--recompute-silhouette` and `--immich-sync`. Stored-data previews open the existing database read-only and do not migrate its schema or change its journal mode. Other commands that write the database, config, exports or reports refuse `--dry-run` with exit code 2 before dispatch; this includes GPS extraction/rescanning, model recomputation/training, face clustering, recommendations and sidecar exports. Run those commands without `--dry-run` only when you intend to apply them. `--auto-cull` has its own preview-by-default workflow below.
 
 **`--recompute-average`** keeps no snapshot: to roll back, restore a weight snapshot and recompute. After upgrading from 1.20 or earlier, run `--recompute-silhouette` first, then `--recompute-average` twice. The first pass stores new percentiles, so the second still changes some rows.
 
