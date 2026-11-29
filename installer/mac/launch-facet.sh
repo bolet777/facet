@@ -155,6 +155,12 @@ _facet_reuse_ui() {
 }
 
 _facet_prepare_start() {
+  local journal
+  if journal="$(_facet_update_journal)"; then
+    _facet_log "start refused: unfinished update ($journal)"
+    _facet_notify "Facet" "Une mise à jour est interrompue : le code et le client peuvent ne pas correspondre. Terminez-la ou annulez-la avec switch-update.sh --resume ou --rollback (voir UPDATING.md)."
+    exit 1
+  fi
   if ! _facet_acquire_start_lock; then
     _facet_notify "Facet" "Un autre lancement est en cours. Réessayez dans un instant."
     exit 1

@@ -24,6 +24,7 @@ Ces scripts **ne remplacent pas** un essai dans Facet.app. Ils ne valident pas l
 | `verify-restore-access.sh` | Restauration fictive et refus d’un bundle sans protection | Non touchée |
 | `verify-access-webview.sh` | Galerie de test, clé conservée, WKWebView temporaire | Non touchée |
 | `verify-update-integration.sh` | Préparation fork + amont dans un worktree : fusion, conflit récupérable, échecs, fast-forward | Non touchée ; un viewer temporaire est arrêté |
+| `verify-update-recovery.sh` | Bascule interrompue à chaque étape (dont SIGKILL), `--resume`, `--rollback`, modifications locales conservées | Non touchée ; une trentaine de viewers temporaires, ~2 min |
 | `verify-update-guard.sh` | Préparation et bascule d’un clone temporaire | Non touchée ; un viewer temporaire est arrêté |
 | `verify-launcher-isolated.sh` | Verrou, PID stale, volume, échec démarrage, concurrence — base `/tmp`, port 58997 | Non arrêtée ; un second viewer démarre |
 | `verify-webview-repro.sh` | Lots, annulation, fichier unique, CSV — bundle temporaire | Non quittée |
@@ -40,6 +41,7 @@ bash installer/mac/verify-restore-access.sh
 bash installer/mac/verify-restore-path.sh
 bash installer/mac/verify-update-integration.sh
 bash installer/mac/verify-update-guard.sh
+bash installer/mac/verify-update-recovery.sh
 (cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')
 bash installer/mac/verify-launcher-isolated.sh
 bash installer/mac/verify-webview-repro.sh

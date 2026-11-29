@@ -9,6 +9,16 @@ _facet_start_lock_dir() {
   echo "${FACET_INSTALL_ROOT}/data/facet-start.lock.d"
 }
 
+# switch-update.sh keeps a journal in <.git>/facet-update from the moment it stops the
+# viewer until the code and client are both on one version again. While it exists the
+# checkout can hold the new code with the old client (or the reverse): never start it.
+_facet_update_journal() {
+  local gitdir
+  gitdir="$(git -C "$FACET_CODE" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+  [[ -f "$gitdir/facet-update/journal" ]] || return 1
+  printf '%s' "$gitdir/facet-update/journal"
+}
+
 _facet_launch_log() {
   echo "${FACET_LOG_DIR}/launcher.log"
 }

@@ -66,6 +66,12 @@ Le venv n’est pas dans le bundle. S’il est inutilisable, `bash install.sh` d
 
 Ne pas exporter `FACET_ACCESS_KEY` dans le shell pour faire accepter un ancien script.
 
+## Si une bascule s’interrompt avant la fin
+
+Ce n’est pas une restauration de sauvegarde : le code et le client sont rétablis ensemble par `switch-update.sh --rollback` (ancienne version) ou `--resume` (nouvelle version). Le parcours, la table des états et les limites sont dans [UPDATING.md](UPDATING.md#si-la-bascule-sinterrompt). Un arrêt avant toute modification n’est qu’un arrêt : il n’éprouve pas un retour arrière. Les cas où le code ou le client avaient déjà changé sont ceux que `verify-update-recovery.sh` rejoue, sur des clones temporaires, dans les deux sens, après chaque étape.
+
+Cette récupération ne remplace pas la sauvegarde ci-dessus : elle ne ramène ni le venv, ni la base, ni un `client/dist` d’une bascule déjà terminée (l’ancien client est supprimé à la validation).
+
 ## Où la restauration écrit la base
 
 `restore-snapshot.sh` ne choisit pas le nom de la base. Il charge l'`install.env` restauré par `facet-env.sh`, comme le lanceur, et écrit la base à ce que le lanceur résout pour `DB_PATH` : `data/photo_scores.db` si la ligne manque, `data/librairies_scores.db` si l'ancien fichier le désigne, `data/my photos.db`, etc. Il refuse de prétendre avoir restauré une base que le lanceur ne lira pas.

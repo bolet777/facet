@@ -239,6 +239,11 @@ FACET_UPDATE_FAILPOINT=after-stop _assert "stop failpoint exits before the merge
 _assert "failpoint leaves HEAD unchanged" test "$(git -C "$CODE" rev-parse HEAD)" = "$BASE"
 _assert "failpoint leaves the prepared worktree" test -f "$ROOT/wt-ok/marker.txt"
 _assert "failpoint stops the temporary viewer" test -z "$(server_pid)"
+_assert "the launcher refuses to start while the switch is unfinished" _status 1 \
+  env FACET_INSTALL_ROOT="$LIB" bash "$SCRIPT_DIR/launch-facet.sh" run
+_assert "refused start launched nothing" test -z "$(server_pid)"
+_assert "the unfinished switch is annulled explicitly" _status 0 \
+  bash "$SCRIPT_DIR/switch-update.sh" --code "$CODE" --root "$LIB" --rollback
 FACET_INSTALL_ROOT="$LIB" bash "$SCRIPT_DIR/launch-facet.sh" run
 _assert "old code serves again after the interrupted switch" health
 _assert "relaunch is still the old commit" test "$(git -C "$CODE" rev-parse HEAD)" = "$BASE"
@@ -303,8 +308,10 @@ _assert "foreign listener keeps the old commit" test "$(git -C "$CODE2" rev-pars
 
 _assert "prepare does not reset or clean" _lacks_file 'git (reset|clean)|git checkout --' \
   "$SCRIPT_DIR/prepare-update.sh"
-_assert "switch does not reset or clean" _lacks_file 'git (reset|clean)|git checkout --' \
-  "$SCRIPT_DIR/switch-update.sh"
+# The rollback uses `git reset --keep`, which refuses to overwrite a local change. Nothing
+# that discards one: no hard/merge/mixed/soft reset, clean, checkout --, or stash.
+_assert "switch does not discard local changes" _lacks_file \
+  'git (reset --(hard|merge|mixed|soft)|clean)|git checkout --|git stash' "$SCRIPT_DIR/switch-update.sh"
 
 REAL_AFTER="$(real_listeners)"
 _assert "installed viewer listener is unchanged" test "$REAL_AFTER" = "$REAL_BEFORE"

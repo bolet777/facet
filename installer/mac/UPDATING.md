@@ -74,11 +74,43 @@ bash installer/mac/switch-update.sh \
   --root "$FACET_INSTALL_ROOT"
 ```
 
-Cette commande arrête seulement le viewer dont le port, le répertoire de travail, `DB_PATH` et `FACET_CONFIG` sont ceux de ce `--root`, puis fait un fast-forward. Un autre processus sur le port, un historique qui n’est pas un descendant, ou des modifications locales : elle s’arrête sans fusion et sans tuer ce processus. Elle ne lit pas `~/.config/facet`.
+Cette commande arrête seulement le viewer dont le port, le répertoire de travail, `DB_PATH` et `FACET_CONFIG` sont ceux de ce `--root`. Un autre processus sur le port, un historique qui n’est pas un descendant, ou des modifications locales : elle s’arrête sans fusion et sans tuer ce processus. Elle ne lit pas `~/.config/facet`. Elle ne relance jamais l’application.
 
-Le client construit dans le worktree est copié après le fast-forward, seulement s’il contient `client/dist/client/browser/index.html`. Le venv n’est pas échangé : s’il doit changer, `bash install.sh` vient ensuite, une fois le viewer arrêté.
+### Ce que la bascule fait, dans l’ordre
 
-Si la bascule s’interrompt après l’arrêt, le commit servi n’a pas changé : le worktree reste, et le viewer se relance avec l’ancien code. On peut alors relancer `switch-update.sh`. Rien n’est réinitialisé.
+Le code (git) et le client (`client/dist`, hors git) ne peuvent pas changer en une seule opération. La bascule est donc une transaction avec un journal dans `<.git>/facet-update/` :
+
+1. **Avant tout arrêt** : le client construit dans la préparation est copié en zone de transit (même volume que `client/`, pour que la suite soit des renommages), puis comparé octet pour octet. Une copie qui échoue ou qui diffère annule la bascule : le viewer n’a pas été arrêté, rien n’a changé, la zone de transit est effacée.
+2. Le journal est écrit (anciens et nouveaux commits, empreintes de l’ancien et du nouveau client), puis le viewer identifié s’arrête.
+3. Fast-forward du code.
+4. L’ancien `client/dist` est mis de côté (renommage), le nouveau prend sa place (renommage).
+5. Validation : le commit est le nouveau, `client/dist` a l’empreinte du client préparé et son `index.html`. Alors seulement : le worktree, le reçu, l’ancien client et le journal sont supprimés.
+
+Chaque étape se déduit de l’état réel (HEAD, dossiers de transit), pas du seul journal, donc une reprise fonctionne aussi après un `kill -9`.
+
+### Si la bascule s’interrompt
+
+Après l’étape 2, le journal reste jusqu’à la fin. Le script affiche l’état et deux commandes :
+
+```bash
+bash installer/mac/switch-update.sh --code "$FACET_CODE" --root "$FACET_INSTALL_ROOT" --resume     # nouvelle version
+bash installer/mac/switch-update.sh --code "$FACET_CODE" --root "$FACET_INSTALL_ROOT" --rollback   # ancienne version
+```
+
+| Interruption | Code / client | `--resume` | `--rollback` |
+|--------------|---------------|-----------|--------------|
+| avant l’arrêt (copie ou vérification du client) | ancien / ancien, viewer encore actif, pas de journal | relancer la bascule | sans objet |
+| après l’arrêt | ancien / ancien, viewer arrêté (aucune modification n’a eu lieu) | nouvelle version | efface le journal, ancienne version |
+| après le fast-forward | **nouveau / ancien** | nouvelle version | ancienne version |
+| entre les deux renommages | nouveau / **absent** | nouvelle version | ancienne version |
+| avant la validation | nouveau / nouveau, non validé | valide et termine | ancienne version |
+| pendant `--resume` ou `--rollback` | l’un des états ci-dessus | relançable | relançable (un `--resume` après un `--rollback` interrompu repart vers l’avant) |
+
+Les deux commandes gardent vos modifications locales : l’annulation du code utilise `git reset --keep` (jamais `--hard`), qui refuse sans rien changer si une modification locale porte sur un fichier que la mise à jour a modifié. Le message dit alors de la mettre de côté, ou de terminer avec `--resume`. Si `HEAD` n’est ni l’ancien ni le nouveau commit (quelqu’un a commité entre-temps), les deux s’arrêtent sans rien changer et gardent le journal. `--rollback` conserve la préparation et son reçu : une nouvelle tentative reste possible. Il ne défait pas une migration de base : voir [ROLLBACK.md](ROLLBACK.md).
+
+Tant que le journal existe, `launch-facet.sh run` et `app` refusent de démarrer. **Cette garde est dans le lanceur du clone ; le bundle `Facet.app` embarque une copie figée.** Un bundle construit avant ce changement ne la contient pas : tant qu’il n’est pas reconstruit (`bash rebuild-deploy-mac.sh`), ouvrir l’application pendant une bascule interrompue peut servir code et client de versions différentes. Ne l’ouvrez pas avant `--resume` ou `--rollback`.
+
+Limites : pas de verrou entre deux `switch-update.sh` lancés en même temps. Le venv n’est pas dans la transaction (`bash install.sh` ensuite si les dépendances changent). Après une bascule réussie, l’ancien client est supprimé : revenir en arrière passe alors par une sauvegarde de [ROLLBACK.md](ROLLBACK.md), pas par ce script. Les renommages ne sont pas synchronisés sur disque (`fsync`) : une coupure de courant pendant la bascule n’est pas couverte par les tests, seulement l’arrêt du processus.
 
 ## Tests qui ne remplacent pas l’application installée
 
@@ -93,6 +125,7 @@ Ils ne font pas `pkill` sur Facet et n’écrivent pas dans `/Applications`.
 | `bash installer/mac/verify-access-webview.sh` | Galerie de test dans une WKWebView temporaire. Fenêtre de test, pas l’app installée. |
 | `bash installer/mac/verify-update-integration.sh` | Dépôts fork et amont temporaires : fusion indépendante, conflit récupérable, échec de vérification ou de construction, historiques sans ancêtre commun, bascule du résultat en fast-forward. Ne vise pas le port 5001. |
 | `bash installer/mac/verify-update-guard.sh` | Clone et viewer temporaires : modifications locales, échec de construction, bascule. Ne vise pas le port 5001. |
+| `bash installer/mac/verify-update-recovery.sh` | Clones et viewers temporaires (une trentaine, ~2 min) : échec ou arrêt brutal à chaque étape de la bascule et de sa reprise, vérification du commit, de l’empreinte de `client/dist` et du serveur, puis `--resume` ou `--rollback`. Le `npm` de ce test est un remplaçant. |
 | `(cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')` | Tests Angular de téléchargement. Compile les sources. Ne produit pas le `dist` servi par l’app. |
 | `bash installer/mac/verify-webview-repro.sh` | Lots, annulation, fichier unique et CSV dans un bundle temporaire (autre identifiant). Fenêtres de test, pas l’app installée. |
 | `bash installer/mac/verify-launcher-isolated.sh` | Lanceur sur une base `/tmp` et le port 58997, avec le venv du clone. Ne vise pas le port de la bibliothèque. Un second `viewer.py` démarre le temps du test. |
