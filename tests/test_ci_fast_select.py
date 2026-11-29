@@ -69,6 +69,12 @@ def test_provenance_component_selects_its_spec_and_not_the_full_angular_suite():
     assert "app/features/gallery/gallery.component.spec.ts" not in chosen.angular
 
 
+def test_the_selector_script_does_not_match_its_own_vocabulary():
+    chosen = _select("scripts/ci_fast_select.py")
+    assert chosen.pytest == ("tests/test_ci_fast_select.py",)
+    assert chosen.angular == ()
+
+
 def test_facet_py_selects_the_lock_classification_without_the_whole_scan_module():
     chosen = _select("facet.py")
     assert (

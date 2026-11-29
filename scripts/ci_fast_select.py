@@ -178,7 +178,12 @@ def select(paths: list[str], root: Path | None = None) -> FastSelection:
             _mentions_feature(text)
             and path.endswith(".py")
             and not path.startswith("tests/")
-            and path not in {"db/schema.py", "db/digikam.py", "db/relink.py"}
+            and path not in {
+                "db/schema.py",
+                "db/digikam.py",
+                "db/relink.py",
+                "scripts/ci_fast_select.py",
+            }
         )
         filter_path = path in {
             "api/models/gallery.py",
