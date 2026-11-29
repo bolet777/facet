@@ -1,0 +1,30 @@
+name: macOS launcher
+
+# Isolated checks for the WKWebView shell. No photo library, no secrets, no viewer.
+on:
+  pull_request:
+    paths:
+      - "installer/mac/**"
+      - "rebuild-deploy-mac.sh"
+      - ".github/workflows/macos-launcher.yml"
+  push:
+    branches: [master]
+    paths:
+      - "installer/mac/**"
+      - "rebuild-deploy-mac.sh"
+      - ".github/workflows/macos-launcher.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    name: Config checks and Swift build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Path and access-key checks
+        run: bash installer/mac/verify-launcher-config.sh
+      - name: Build a temporary WKWebView bundle
+        run: bash installer/mac/build-facet-app.sh "${RUNNER_TEMP}/Facet.app"
