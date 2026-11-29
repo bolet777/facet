@@ -145,6 +145,10 @@ Dans votre `install.env` : `FACET_UI=webview`. Repli : `FACET_UI=browser`.
 
 **Session** : la fenêtre Facet utilise le magasin WebKit de l’application (`WKWebsiteDataStore.default()`). Les identifiants sont **séparés** de Safari/Chrome : se connecter dans l’app ne connecte pas le navigateur, et inversement.
 
+**Accès local** : au démarrage, le lanceur crée `data/access.key` (mode `0600`) dans le dossier bibliothèque et passe `FACET_ACCESS_KEY` au `viewer.py`. C’est le mécanisme déjà fourni par l’amont (`api/access_key.py`) : sans cookie `facet_access` ni en-tête `X-Facet-Access-Key`, le viewer refuse les requêtes autres que `/mcp`. La fenêtre charge une fois `/api/access` pour poser le cookie, puis la galerie. La commande `url` et `logs/launcher.log` ne contiennent pas la clé. Ce fichier n’est pas celui de l’application officielle (`~/Library/Application Support/Facet/access.key`) : les deux apps peuvent coexister, avec des identifiants de bundle différents (`ca.bolet777.facet.viewer` et `io.github.ncoevoet.facet`).
+
+**Ponts WKWebView** : la détection, l’iframe de téléchargement et les messages `facetBatchDownload` / `facetSaveBlob` sont centralisés dans `client/src/app/shared/utils/download.ts`. Le reste du client appelle ces fonctions. Les réponses natives vivent dans `FacetWebViewController.swift` et `FacetBatchDownload.swift`, qui reconnaissent `/api/download`, `/api/photo/social_crop` et les en-têtes `Content-Disposition`.
+
 Fermer la fenêtre (❌) **masque** la fenêtre ; le serveur reste actif. **Cmd+Q** arrête le serveur (politique existante).
 
 ```bash

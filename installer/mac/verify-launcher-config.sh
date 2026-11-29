@@ -64,9 +64,72 @@ FACET_INSTALL_ROOT="$ROOT" bash -c 'set -euo pipefail; . "$1"' _ "$ALONE/facet-e
 alone_rc=$?
 set -e
 _assert "copied script without FACET_CODE fails" test "$alone_rc" -ne 0
-_lacks() { ! grep -q "$1" "$2"; }
+_lacks() { ! grep -F -q -e "$1" "$2"; }
 _assert "failure does not mention a personal home path" _lacks 'Documents/2-DEV/facet' "$ROOT/alone.err"
 _assert "script has no personal clone default" _lacks 'Documents/2-DEV/facet' "$SCRIPT_DIR/facet-env.sh"
+
+# Access key: file mode, health header, and no leakage into url/status/logs.
+ACCESS="$ROOT/access"
+mkdir -p "$ACCESS/data" "$ACCESS/config" "$ACCESS/logs"
+touch "$ACCESS/data/empty.db"
+printf '{}\n' >"$ACCESS/config/scoring_config.json"
+PORT=59123
+cat >"$ACCESS/install.env" <<EOF
+FACET_CODE="$REPO"
+FACET_PORT=$PORT
+FACET_PYTHON="/usr/bin/python3"
+DB_PATH="$ACCESS/data/empty.db"
+FACET_CONFIG="$ACCESS/config/scoring_config.json"
+FACET_LOG_DIR="$ACCESS/logs"
+FACET_VOLUME_CHECK=""
+FACET_UI=webview
+EOF
+
+launch() {
+  FACET_INSTALL_ROOT="$ACCESS" FACET_LAUNCHER_QUIET=1 FACET_LAUNCHER_NO_OPEN=1 \
+    bash "$SCRIPT_DIR/launch-facet.sh" "$@"
+}
+
+key_path="$(launch access-key-path)"
+_assert "access-key-path is the data file" test "$key_path" = "$ACCESS/data/access.key"
+mode="$(stat -f '%Lp' "$key_path")"
+_assert "access key mode is 600" test "$mode" = "600"
+key="$(tr -d '\r\n' <"$key_path")"
+_assert "access key is non-empty" test -n "$key"
+url_out="$(launch url)"
+_assert "url command hides the key" _lacks "$key" <(printf '%s' "$url_out")
+# _lacks reads a file; process substitution is a file. Also check the log.
+if [[ -f "$ACCESS/logs/launcher.log" ]]; then
+  _assert "launcher.log hides the key" _lacks "$key" "$ACCESS/logs/launcher.log"
+else
+  _assert "launcher.log not created for path lookup" test ! -f "$ACCESS/logs/launcher.log"
+fi
+
+python3 - <<PY &
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+key = open("$key_path", "r", encoding="utf-8").read().strip()
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        ok = self.path.split("?", 1)[0] == "/health" and self.headers.get("X-Facet-Access-Key") == key
+        self.send_response(200 if ok else 403)
+        self.end_headers()
+    def log_message(self, fmt, *args):
+        return
+ThreadingHTTPServer(("127.0.0.1", $PORT), H).serve_forever()
+PY
+gate_pid=$!
+sleep 0.3
+health_rc=0
+FACET_INSTALL_ROOT="$ACCESS" bash -c 'set -euo pipefail; . "$1"; . "$2"; _facet_health_ok' \
+  _ "$SCRIPT_DIR/facet-env.sh" "$SCRIPT_DIR/facet-process.sh" || health_rc=$?
+_assert "health accepts the key header" test "$health_rc" -eq 0
+bare_rc=0
+curl -sf --max-time 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 || bare_rc=$?
+_assert "health without the key is refused" test "$bare_rc" -ne 0
+status_out="$(launch status || true)"
+_assert "status hides the key" _lacks "$key" <(printf '%s' "$status_out")
+kill "$gate_pid" 2>/dev/null || true
+wait "$gate_pid" 2>/dev/null || true
 
 echo "=== $PASS passed, $FAIL failed ==="
 [[ "$FAIL" -eq 0 ]]

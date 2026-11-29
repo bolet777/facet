@@ -63,7 +63,23 @@ _facet_open_browser() {
     return 0
   fi
   _FACET_LAST_BROWSER_OPEN=$now
-  command -v open >/dev/null 2>&1 && open "$FACET_URL"
+  local target="$FACET_URL"
+  local key_file
+  key_file="$(_facet_access_key_file)"
+  if [[ -f "$key_file" ]]; then
+    local key
+    key="$(tr -d '\r\n' <"$key_file")"
+    if [[ -n "$key" ]]; then
+      # One-shot exchange. The URL is not written to launcher.log.
+      target="http://${FACET_HOST}:${FACET_PORT}/api/access?access_key=${key}"
+      _facet_log "open browser via access gate"
+    else
+      _facet_log "open browser"
+    fi
+  else
+    _facet_log "open browser"
+  fi
+  command -v open >/dev/null 2>&1 && open "$target"
 }
 
 _facet_prereq() {
@@ -156,12 +172,26 @@ _facet_prepare_start() {
   fi
 }
 
+_facet_viewer_key() {
+  _facet_ensure_access_key || return 1
+  local key
+  key="$(tr -d '\r\n' <"$(_facet_access_key_file)")"
+  [[ -n "$key" ]] || return 1
+  printf '%s' "$key"
+}
+
 _facet_start_background() {
   _facet_prepare_start
+  local key
+  key="$(_facet_viewer_key)" || {
+    _facet_notify "Facet" "Impossible de préparer la clé d'accès locale."
+    exit 1
+  }
   cd "$FACET_CODE"
   export DB_PATH FACET_CONFIG
   _facet_log "start background port=$FACET_PORT"
-  nohup "$FACET_PYTHON" viewer.py --production --host "$FACET_HOST" --port "$FACET_PORT" \
+  # Prefix, not a logged assignment: the key reaches the viewer only.
+  FACET_ACCESS_KEY="$key" nohup "$FACET_PYTHON" viewer.py --production --host "$FACET_HOST" --port "$FACET_PORT" \
     >>"$LOG_OUT" 2>>"$LOG_ERR" &
   local pid=$!
   _facet_write_launch_state "$pid"
@@ -177,6 +207,11 @@ _facet_start_background() {
 
 _facet_start_foreground_app() {
   _facet_prepare_start
+  local key
+  key="$(_facet_viewer_key)" || {
+    _facet_notify "Facet" "Impossible de préparer la clé d'accès locale."
+    exit 1
+  }
   cd "$FACET_CODE"
   export DB_PATH FACET_CONFIG
   local vpid=0 waiter=0
@@ -195,7 +230,7 @@ _facet_start_foreground_app() {
   }
   trap _facet_on_app_signal INT TERM
 
-  "$FACET_PYTHON" viewer.py --production --host "$FACET_HOST" --port "$FACET_PORT" &
+  FACET_ACCESS_KEY="$key" "$FACET_PYTHON" viewer.py --production --host "$FACET_HOST" --port "$FACET_PORT" &
   vpid=$!
   _facet_write_launch_state "$vpid"
 
@@ -290,12 +325,16 @@ case "$MODE" in
   url)
     echo "$FACET_URL"
     ;;
+  access-key-path)
+    _facet_ensure_access_key || exit 1
+    printf '%s\n' "$(_facet_access_key_file)"
+    ;;
   ui)
     echo "${FACET_UI:-browser}"
     ;;
   -h|--help)
     cat <<EOF
-Usage: launch-facet.sh [run|app|open|stop|status|url|ui]
+Usage: launch-facet.sh [run|app|open|stop|status|url|ui|access-key-path]
 
   run / app — sérialisés par facet-start.lock.d (mkdir)
   status / open — lecture seule (pas d'adoption automatique)

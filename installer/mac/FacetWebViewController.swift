@@ -4,6 +4,8 @@ import WebKit
 /// Fenêtre Facet : attente serveur, galerie WKWebView, erreur + réessayer.
 final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private var baseURL: URL?
+    /// Present only for the real viewer. Never logged. Batch repro leaves it nil.
+    private var galleryAccessKey: String?
     private var webView: WKWebView!
     private var overlayView: NSView!
     private var loadingStack: NSStackView!
@@ -64,14 +66,39 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
         }
     }
 
-    func loadGallery(url: URL) {
+    func loadGallery(url: URL, accessKey: String? = nil) {
         onMain {
+            if let accessKey, !accessKey.isEmpty {
+                self.galleryAccessKey = accessKey
+            }
             self.baseURL = url
             self.mainDocumentLoaded = false
             self.setPhase(.gallery)
-            self.webView.load(URLRequest(url: url))
+            self.webView.load(URLRequest(url: self.galleryEntryURL(fallback: url)))
             self.presentWindow()
         }
+    }
+
+    /// `/api/access` sets the httponly cookie and redirects to the gallery.
+    /// The clean gallery URL stays in `baseURL`; the key is not written to a log.
+    private func galleryEntryURL(fallback: URL) -> URL {
+        guard let key = galleryAccessKey, !key.isEmpty,
+              var parts = URLComponents(url: fallback, resolvingAgainstBaseURL: false) else {
+            return fallback
+        }
+        parts.path = "/api/access"
+        parts.query = nil
+        parts.queryItems = [URLQueryItem(name: "access_key", value: key)]
+        return parts.url ?? fallback
+    }
+
+    private func publicErrorText(_ error: Error) -> String {
+        var text = error.localizedDescription
+        guard let marker = text.range(of: "access_key=") else { return text }
+        let tail = text[marker.upperBound...]
+        let end = tail.firstIndex(where: { $0 == "&" || $0 == " " || $0 == "\"" }) ?? tail.endIndex
+        text.replaceSubrange(marker.lowerBound..<end, with: "access_key=(redacted)")
+        return text
     }
 
     func showAndFocus() {
@@ -79,7 +106,7 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
             switch self.phase {
             case .gallery:
                 if let base = self.baseURL, self.webView.url == nil {
-                    self.webView.load(URLRequest(url: base))
+                    self.webView.load(URLRequest(url: self.galleryEntryURL(fallback: base)))
                 }
             case .loading:
                 break
@@ -297,14 +324,14 @@ final class FacetWebViewController: NSWindowController, NSWindowDelegate, WKNavi
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         onMain {
             guard self.shouldSurfaceNavigationFailure(error) else { return }
-            self.showError("Chargement impossible : \(error.localizedDescription)")
+            self.showError("Chargement impossible : \(self.publicErrorText(error))")
         }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         onMain {
             guard self.shouldSurfaceNavigationFailure(error) else { return }
-            self.showError("Chargement interrompu : \(error.localizedDescription)")
+            self.showError("Chargement interrompu : \(self.publicErrorText(error))")
         }
     }
 

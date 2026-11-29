@@ -103,8 +103,51 @@ _facet_find_managed_listener_pid() {
   return 1
 }
 
+# Per-library key for the viewer's FACET_ACCESS_KEY gate. Not the official macOS
+# app's ~/Library key, and never written to launcher.log or the launch file.
+_facet_access_key_file() {
+  printf '%s' "${FACET_INSTALL_ROOT}/data/access.key"
+}
+
+_facet_ensure_access_key() {
+  local file dir tmp py
+  file="$(_facet_access_key_file)"
+  if [[ -f "$file" ]]; then
+    chmod 600 "$file" 2>/dev/null || true
+    return 0
+  fi
+  dir="$(dirname "$file")"
+  mkdir -p "$dir"
+  tmp="${file}.tmp.$$"
+  py="${FACET_PYTHON:-}"
+  if [[ ! -x "$py" ]]; then
+    py="$(command -v python3 || true)"
+  fi
+  [[ -n "$py" && -x "$py" ]] || return 1
+  FACET_ACCESS_KEY_PATH="$tmp" "$py" -c 'import os, secrets
+p = os.environ["FACET_ACCESS_KEY_PATH"]
+fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, secrets.token_urlsafe(32).encode())
+os.close(fd)
+'
+  if [[ -f "$file" ]]; then
+    rm -f "$tmp"
+  else
+    mv "$tmp" "$file"
+  fi
+  chmod 600 "$file"
+}
+
 _facet_health_ok() {
   local url="http://${FACET_HOST}:${FACET_PORT}/health"
+  local file key
+  file="$(_facet_access_key_file)"
+  if [[ -f "$file" ]]; then
+    key="$(tr -d '\r\n' <"$file")"
+    [[ -n "$key" ]] || return 1
+    curl -sf --connect-timeout 2 --max-time 4 -H "X-Facet-Access-Key: ${key}" "$url" >/dev/null 2>&1
+    return
+  fi
   curl -sf --connect-timeout 2 --max-time 4 "$url" >/dev/null 2>&1
 }
 

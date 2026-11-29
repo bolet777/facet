@@ -113,6 +113,31 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Path only: the launcher prints the key file location, never the key.
+    private func readAccessKey() -> String? {
+        let (code, text) = runLauncher(["access-key-path"])
+        guard code == 0 else { return nil }
+        let path = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        guard !path.isEmpty, FileManager.default.isReadableFile(atPath: path) else { return nil }
+        guard let raw = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty ? nil : key
+    }
+
+    private func openWebGallery(_ url: URL) {
+        if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
+            webViewController?.loadGallery(url: url)
+            return
+        }
+        guard let key = readAccessKey() else {
+            webViewController?.showError(
+                "Clé d'accès locale illisible. Le lanceur ne l'écrit pas dans ses journaux."
+            )
+            return
+        }
+        webViewController?.loadGallery(url: url, accessKey: key)
+    }
+
     private func beginServerWait() {
         if uiMode == "webview" {
             webViewController?.showWaiting("Démarrage de Facet…")
@@ -125,7 +150,7 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
             }
             self.facetBaseURL = url
             if self.uiMode == "webview" {
-                self.webViewController?.loadGallery(url: url)
+                self.openWebGallery(url)
             }
         } onFailure: { [weak self] in
             self?.webViewController?.showError(
@@ -230,7 +255,8 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
         if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
             let port = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_PORT"] ?? "18765"
-            guard let url = URL(string: "http://127.0.0.1:\(port)/") else {
+            let mode = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_MODE"] ?? "batch"
+            guard let url = URL(string: "http://127.0.0.1:\(port)/?mode=\(mode)") else {
                 webViewController?.showError("FACET_BATCH_REPRO : port invalide")
                 return
             }
@@ -252,7 +278,7 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
                     self.serverReady = true
                     if let url = self.facetBaseURL ?? self.resolveFacetURL() {
                         self.facetBaseURL = url
-                        self.webViewController?.loadGallery(url: url)
+                        self.openWebGallery(url)
                     }
                     return
                 }
