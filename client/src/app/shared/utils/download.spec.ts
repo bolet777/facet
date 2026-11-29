@@ -1,5 +1,12 @@
 import { of, throwError } from 'rxjs';
-import { downloadFile, facetUsesMacWebView } from './download';
+import {
+  downloadBlob,
+  downloadFile,
+  facetUsesMacWebView,
+  macDownloadMessage,
+  MAC_SAVE_FAILED_KEY,
+  setMacDownloadTranslator,
+} from './download';
 
 describe('downloadFile', () => {
   let revokeObjectURLSpy: ReturnType<typeof vi.spyOn>;
@@ -76,12 +83,42 @@ describe('downloadFile', () => {
       expect(facetUsesMacWebView()).toBe(true);
       await downloadFile(blob(), 'skip.jpg', { directUrl: '/api/download?path=%2Fx.jpg&type=original' });
       expect(clickSpy).not.toHaveBeenCalled();
-      const iframe = appendChildSpy.mock.calls.map(c => c[0]).find(n => n instanceof HTMLIFrameElement) as
+      const iframe = appendChildSpy.mock.calls.map((c: unknown[]) => c[0]).find((n: unknown) => n instanceof HTMLIFrameElement) as
         | HTMLIFrameElement
         | undefined;
       expect(iframe).toBeTruthy();
       expect(iframe!.src).toContain('/api/download');
     } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
+    }
+  });
+});
+
+describe('macDownloadMessage', () => {
+  afterEach(() => setMacDownloadTranslator(null));
+
+  it('uses the English fallback and interpolates the filename', () => {
+    expect(macDownloadMessage(MAC_SAVE_FAILED_KEY, { filename: 'a.jpg' })).toContain('a.jpg');
+    expect(macDownloadMessage(MAC_SAVE_FAILED_KEY, { filename: 'a.jpg' })).not.toMatch(/n’a pas pu/);
+  });
+
+  it('uses the viewer translator once it is registered', () => {
+    setMacDownloadTranslator((key) => (key === MAC_SAVE_FAILED_KEY ? 'traduit {filename}' : key));
+    expect(macDownloadMessage(MAC_SAVE_FAILED_KEY, { filename: 'a.jpg' })).toBe('traduit {filename}');
+  });
+
+  it('alerts with the translated save failure inside FacetMacWebView', async () => {
+    const ua = navigator.userAgent;
+    Object.defineProperty(navigator, 'userAgent', { value: `${ua} FacetMacWebView/1`, configurable: true });
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+    setMacDownloadTranslator(() => 'échec enregistré');
+    try {
+      downloadBlob(new Blob(['x']), 'notes.csv');
+      await Promise.resolve();
+      expect(alertSpy).toHaveBeenCalledWith('échec enregistré');
+    } finally {
+      alertSpy.mockRestore();
+      setMacDownloadTranslator(null);
       Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
     }
   });

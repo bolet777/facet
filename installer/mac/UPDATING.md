@@ -66,4 +66,7 @@ git checkout <sha-connue>
 bash install.sh   # si l’ancien commit l’exigeait
 ```
 
-La base `librairies_scores.db` n’est pas affectée par le rollback git.
+Le fichier de base n’est pas affecté par le rollback git. Le défaut d’un
+nouveau dossier est `data/photo_scores.db`. Une base déjà créée sous un autre
+nom, dont l’ancien défaut `librairies_scores.db`, reste en place tant que
+`DB_PATH` est fixé dans `install.env`.

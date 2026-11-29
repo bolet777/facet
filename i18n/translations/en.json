@@ -1351,6 +1351,8 @@
       "download_done_one": "Photo downloaded",
       "download_partial": "{saved} of {total} downloaded, {failed} failed",
       "download_cancelled": "Download stopped — {saved} of {total} saved",
+      "mac_batch_unavailable": "Grouped download is unavailable in this Facet window. Quit Facet, rebuild the app, and open it again.",
+      "mac_save_failed": "Facet could not save “{filename}”. Try again, or reopen Facet after updating the app.",
       "mark_bracket": "Mark as one bracket",
       "marked_bracket": "{count} photos marked as one bracket",
       "targets": {

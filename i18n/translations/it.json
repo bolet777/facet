@@ -1322,6 +1322,8 @@
       "download_done_one": "Foto scaricata",
       "download_partial": "{saved} di {total} scaricate, {failed} non riuscite",
       "download_cancelled": "Download interrotto — {saved} di {total} salvate",
+      "mac_batch_unavailable": "Download di gruppo non disponibile in questa finestra di Facet. Esci da Facet, ricompila l’app e riaprila.",
+      "mac_save_failed": "Facet non è riuscito a salvare «{filename}». Riprova oppure riapri Facet dopo un aggiornamento dell’app.",
       "mark_bracket": "Segna come un'unica serie di esposizione",
       "marked_bracket": "{count} foto segnate come un'unica serie di esposizione",
       "select": "Seleziona",

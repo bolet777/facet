@@ -9,6 +9,8 @@ import { HANDLE_SERVER_ERROR_LOCALLY } from '../utils/http-error-context';
 import {
   downloadBlob,
   facetUsesMacWebView,
+  macDownloadMessage,
+  MAC_BATCH_UNAVAILABLE_KEY,
   triggerMacWebViewBatchDownload,
   triggerMacWebViewDownload,
 } from '../../shared/utils/download';
@@ -52,9 +54,7 @@ export class DownloadProgressService {
       if (!current()) return;
       if (!triggerMacWebViewBatchDownload(items)) {
         this.snackBar.open(this.i18n.t(I18N.errors.action_failed), '', { duration: 4000 });
-        window.alert(
-          'Téléchargement groupé indisponible. Quittez Facet.app, reconstruisez-la (installer/mac/build-facet-app.sh) et relancez après ng build.',
-        );
+        window.alert(macDownloadMessage(MAC_BATCH_UNAVAILABLE_KEY));
       }
       return;
     }

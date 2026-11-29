@@ -1322,6 +1322,8 @@
       "download_done_one": "Foto heruntergeladen",
       "download_partial": "{saved} von {total} heruntergeladen, {failed} fehlgeschlagen",
       "download_cancelled": "Download abgebrochen — {saved} von {total} gespeichert",
+      "mac_batch_unavailable": "Sammeldownload in diesem Facet-Fenster nicht verfügbar. Beenden Sie Facet, erstellen Sie die App neu und öffnen Sie sie wieder.",
+      "mac_save_failed": "Facet konnte „{filename}“ nicht sichern. Versuchen Sie es erneut oder öffnen Sie Facet nach einer Aktualisierung neu.",
       "mark_bracket": "Als eine Belichtungsreihe markieren",
       "marked_bracket": "{count} Fotos als eine Belichtungsreihe markiert",
       "select": "Auswählen",

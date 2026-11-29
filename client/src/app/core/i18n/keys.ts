@@ -1365,6 +1365,8 @@ export const I18N = {
       download_done_one: "gallery.selection.download_done_one",
       download_partial: "gallery.selection.download_partial",
       download_cancelled: "gallery.selection.download_cancelled",
+      mac_batch_unavailable: "gallery.selection.mac_batch_unavailable",
+      mac_save_failed: "gallery.selection.mac_save_failed",
       mark_bracket: "gallery.selection.mark_bracket",
       marked_bracket: "gallery.selection.marked_bracket",
       targets: {

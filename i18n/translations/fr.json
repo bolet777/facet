@@ -1322,6 +1322,8 @@
       "download_done_one": "Photo téléchargée",
       "download_partial": "{saved} sur {total} téléchargées, {failed} en échec",
       "download_cancelled": "Téléchargement arrêté — {saved} sur {total} enregistrées",
+      "mac_batch_unavailable": "Téléchargement groupé indisponible dans cette fenêtre Facet. Quittez Facet, reconstruisez l’application, puis rouvrez-la.",
+      "mac_save_failed": "Facet n’a pas pu enregistrer « {filename} ». Réessayez, ou rouvrez Facet après une mise à jour de l’application.",
       "mark_bracket": "Marquer comme un seul bracket",
       "marked_bracket": "{count} photos marquées comme un seul bracket",
       "select": "Sélectionner",

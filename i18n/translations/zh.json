@@ -1322,6 +1322,8 @@
       "download_done_one": "照片已下载",
       "download_partial": "已下载 {saved}/{total} 张，{failed} 张失败",
       "download_cancelled": "下载已停止 — 已保存 {saved}/{total} 张",
+      "mac_batch_unavailable": "此 Facet 窗口无法批量下载。请退出 Facet，重新构建应用后再打开。",
+      "mac_save_failed": "Facet 未能保存“{filename}”。请重试，或在更新应用后重新打开 Facet。",
       "mark_bracket": "标记为一组曝光包围",
       "marked_bracket": "{count} 张照片已标记为一组曝光包围",
       "select": "选择",

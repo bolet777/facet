@@ -12,6 +12,7 @@ All notable changes to Facet are documented in this file.
 
 ### Changed
 
+- **The macOS WKWebView shell no longer assumes one clone path.** `FACET_CODE` is taken from `install.env`, or detected when `installer/mac/` is sourced inside a checkout. The app bundle still requires `FACET_CODE`. A new library folder defaults to `data/photo_scores.db`; an existing database stays where `DB_PATH` points and is not renamed. Messages for a failed WKWebView save or grouped download use the viewer translations (`gallery.selection.mac_save_failed`, `gallery.selection.mac_batch_unavailable`).
 - **The scan dialog is easier to read.** Folders are listed by name with their full path below, the scan says how many photos it holds before the first is saved, the technical log keeps its newest line in view without blank lines or a sideways scrollbar, and while a scan runs the close button reads **Run in background**, since closing never stopped it. While a library scan runs, the photos it adds to the library fill a small panel above the steps, newest first.
 - **Scans skip Apple Photos libraries.** `scanning.skip_directories` now also lists `*.photoslibrary` by default, so picking `~/Pictures` no longer scans the originals and derivatives inside `Photos Library.photoslibrary` as duplicates of photos kept elsewhere. A list in your `scoring_config.json` still replaces the default.
 

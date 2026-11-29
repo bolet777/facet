@@ -37,6 +37,7 @@ import { CompareFiltersService } from './features/comparison/compare-filters.ser
 import { CapsuleFiltersService } from './features/capsules/capsule-filters.service';
 import { TranslatePipe } from './shared/pipes/translate.pipe';
 import { copyText } from './shared/utils/clipboard';
+import { setMacDownloadTranslator } from './shared/utils/download';
 import { AlbumTypeIconPipe } from './features/albums/album-type-icon.pipe';
 import { HelpDialogComponent } from './shared/components/help-dialog/help-dialog.component';
 import { CULLING_SHORTCUT_SECTIONS, STACK_SHORTCUT_SECTIONS, MANUAL_STACK_SHORTCUT_SECTIONS } from './features/gallery/culling-shortcuts';
@@ -466,6 +467,7 @@ export class App implements OnInit {
     this.setupUpdateNotifications();
     await this.i18n.loadLanguages();
     await this.i18n.load();
+    setMacDownloadTranslator((key, vars) => this.i18n.t(key, vars));
     this.store.loadTypeCounts();
     void this.store.loadConfig(() => this.store.galleryMounts() === 0);
     try {

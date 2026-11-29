@@ -1322,6 +1322,8 @@
       "download_done_one": "Foto descargada",
       "download_partial": "{saved} de {total} descargadas, {failed} con error",
       "download_cancelled": "Descarga detenida — {saved} de {total} guardadas",
+      "mac_batch_unavailable": "La descarga agrupada no está disponible en esta ventana de Facet. Salga de Facet, reconstruya la aplicación y ábrala de nuevo.",
+      "mac_save_failed": "Facet no pudo guardar «{filename}». Inténtelo de nuevo o vuelva a abrir Facet tras actualizar la aplicación.",
       "mark_bracket": "Marcar como una sola serie de exposición",
       "marked_bracket": "{count} fotos marcadas como una sola serie de exposición",
       "select": "Seleccionar",

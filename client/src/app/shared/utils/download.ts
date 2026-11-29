@@ -9,6 +9,36 @@ export function facetUsesMacWebView(): boolean {
   return flagged || (typeof navigator !== 'undefined' && navigator.userAgent.includes(FACET_MAC_WEBVIEW_UA));
 }
 
+/** Viewer strings for the WKWebView bridges. All native message handlers live in this module. */
+export const MAC_BATCH_UNAVAILABLE_KEY = 'gallery.selection.mac_batch_unavailable';
+export const MAC_SAVE_FAILED_KEY = 'gallery.selection.mac_save_failed';
+
+const MAC_DOWNLOAD_FALLBACK: Record<string, string> = {
+  [MAC_BATCH_UNAVAILABLE_KEY]:
+    'Grouped download is unavailable in this Facet window. Quit Facet, rebuild the app, and open it again.',
+  [MAC_SAVE_FAILED_KEY]:
+    'Facet could not save “{filename}”. Try again, or reopen Facet after updating the app.',
+};
+
+type MacDownloadTranslator = (key: string, vars?: Record<string, string | number>) => string;
+let macDownloadTranslator: MacDownloadTranslator | null = null;
+
+/** Called once translations are loaded so alerts follow the viewer language. */
+export function setMacDownloadTranslator(translator: MacDownloadTranslator | null): void {
+  macDownloadTranslator = translator;
+}
+
+export function macDownloadMessage(key: string, vars?: Record<string, string | number>): string {
+  const translated = macDownloadTranslator?.(key, vars);
+  let text = translated && translated !== key ? translated : (MAC_DOWNLOAD_FALLBACK[key] ?? key);
+  if ((!translated || translated === key) && vars) {
+    for (const [name, value] of Object.entries(vars)) {
+      text = text.replaceAll(`{${name}}`, () => String(value));
+    }
+  }
+  return text;
+}
+
 /**
  * Same-origin file download for Facet.app: loads the API URL in a hidden iframe so
  * WKWebView can promote the response to `WKDownload` (blob + synthetic `<a download>` is
@@ -55,9 +85,7 @@ export function triggerMacWebViewDownload(url: string): void {
 export function downloadBlob(blob: Blob, filename: string): void {
   if (facetUsesMacWebView()) {
     void saveBlobInMacWebView(blob, filename).catch(() => {
-      window.alert(
-        `Facet n’a pas pu enregistrer « ${filename} ». Réessayez ou rouvrez Facet après une mise à jour de l’application.`,
-      );
+      window.alert(macDownloadMessage(MAC_SAVE_FAILED_KEY, { filename }));
     });
     return;
   }

@@ -45,9 +45,27 @@ if ! _facet_install_env_defines FACET_CONFIG; then
   unset FACET_CONFIG
 fi
 
-export FACET_CODE="${FACET_CODE:-$HOME/Documents/2-DEV/facet}"
+# Clone : install.env, sinon le dépôt qui contient ce script (installer/mac/ ou
+# un lien vers lui). Le bundle copié dans Facet.app n'a pas le dépôt à côté :
+# FACET_CODE doit alors être écrit dans install.env.
+if [[ -z "${FACET_CODE:-}" ]]; then
+  _facet_env_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  _facet_repo="$(cd "$_facet_env_dir/../.." 2>/dev/null && pwd -P || true)"
+  if [[ -n "$_facet_repo" && -f "$_facet_repo/facet.py" && -f "$_facet_repo/viewer.py" ]]; then
+    FACET_CODE="$_facet_repo"
+  else
+    echo "Facet: définissez FACET_CODE dans install.env (chemin du clone)." >&2
+    echo "  (voir installer/mac/install.env.example)" >&2
+    exit 1
+  fi
+  unset _facet_env_dir _facet_repo
+fi
+
+export FACET_CODE
 export FACET_PORT="${FACET_PORT:-5001}"
-export DB_PATH="${DB_PATH:-$FACET_INSTALL_ROOT/data/librairies_scores.db}"
+# Nouveau dossier : photo_scores.db. Une bibliothèque déjà créée sous l'ancien
+# nom par défaut doit fixer DB_PATH dans install.env (le fichier n'est pas renommé).
+export DB_PATH="${DB_PATH:-$FACET_INSTALL_ROOT/data/photo_scores.db}"
 export FACET_CONFIG="${FACET_CONFIG:-$FACET_INSTALL_ROOT/config/scoring_config.json}"
 export FACET_LOG_DIR="${FACET_LOG_DIR:-$FACET_INSTALL_ROOT/logs}"
 export FACET_VOLUME_CHECK="${FACET_VOLUME_CHECK:-}"
