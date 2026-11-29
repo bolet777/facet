@@ -1,7 +1,7 @@
 name: macOS launcher
 
 # Isolated checks for the WKWebView shell. No photo library and no secrets.
-# The update guard starts a stub viewer on a temporary port, never the installed app.
+# Every check starts stub viewers on temporary ports, never the installed app.
 on:
   pull_request:
     paths:
@@ -22,18 +22,47 @@ jobs:
   launcher:
     name: Config checks and Swift build
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Path and access-key checks
         run: bash installer/mac/verify-launcher-config.sh
-      - name: Snapshot, restore, and update
-        run: |
-          bash installer/mac/verify-snapshot.sh
-          bash installer/mac/verify-restore-access.sh
-          bash installer/mac/verify-restore-path.sh
-          bash installer/mac/verify-update-integration.sh
-          bash installer/mac/verify-update-guard.sh
-          bash installer/mac/verify-update-recovery.sh
       - name: Build a temporary WKWebView bundle
         run: bash installer/mac/build-facet-app.sh "${RUNNER_TEMP}/Facet.app"
+
+  # Each launcher call (lsof, ps) takes several seconds on a hosted runner, and these
+  # checks make dozens, so they run as parallel jobs rather than one 30-minute step.
+  isolated:
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Snapshot and restore
+            run: |
+              bash installer/mac/verify-snapshot.sh
+              bash installer/mac/verify-restore-access.sh
+          - name: Restore to the configured path
+            run: bash installer/mac/verify-restore-path.sh
+          - name: Update integration and guard
+            run: |
+              bash installer/mac/verify-update-integration.sh
+              bash installer/mac/verify-update-guard.sh
+          - name: Update recovery (base)
+            run: bash installer/mac/verify-update-recovery.sh base
+          - name: Update recovery (after-merge)
+            run: bash installer/mac/verify-update-recovery.sh after-merge
+          - name: Update recovery (mid-swap)
+            run: bash installer/mac/verify-update-recovery.sh mid-swap
+          - name: Update recovery (before-validate)
+            run: bash installer/mac/verify-update-recovery.sh before-validate
+          - name: Update recovery (interrupted recovery, local changes)
+            run: |
+              bash installer/mac/verify-update-recovery.sh recover
+              bash installer/mac/verify-update-recovery.sh local
+    steps:
+      - uses: actions/checkout@v7
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
