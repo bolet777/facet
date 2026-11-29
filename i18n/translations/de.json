@@ -4232,6 +4232,19 @@
     "boundary": "Manuelle Schlagwörter sind gemeinsame Katalogmetadaten. Die Verwaltung betrifft nur für Sie aktuell sichtbare Fotos, keine verborgenen Fotos. Vorhandene Zielzuweisungen behalten ihren Ursprung. KI-Schlagwörter und Bilddateien bleiben unverändert. Diese Änderungen lassen sich nicht rückgängig machen; prüfen Sie vor dem Anwenden die Vorschau.",
     "literal": "Vollständige Schlagwortnamen bilden die Identität. Schrägstriche bleiben wörtlich: animals/cat und zoo/cat sind unterschiedliche Schlagwörter. Entfernen einer Zuweisung löscht kein Foto. Exportieren Sie Metadaten gesondert, um Änderungen an andere Anwendungen zu übertragen."
   },
+  "digikam": {
+    "tag_provenance": "Tag-Quelle",
+    "catalog": "digiKam-Katalog",
+    "branch": "digiKam-Zweig",
+    "branch_hint": "Pfadschlüssel aus der Importvorschau oder leer für den Tag-Namen",
+    "provenance": {
+      "any": "Alle Quellen (Vereinigung)",
+      "ai": "Nur KI-Tags",
+      "manual": "Manuelle / Sidecar-Tags",
+      "digikam": "Nur digiKam-Katalog"
+    },
+    "photo_tags": "digiKam-Katalog-Tags"
+  },
   "keyword_hierarchy": {
     "title": "Schlagworthierarchie",
     "error": "Die Schlagworthierarchie konnte nicht gelesen werden. Laden Sie neu, um es erneut zu versuchen.",

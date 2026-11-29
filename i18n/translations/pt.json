@@ -4232,6 +4232,19 @@
     "boundary": "As palavras-chave manuais são metadados partilhados do catálogo. A gestão afeta apenas fotos atualmente visíveis para si, não as ocultas. As atribuições existentes no destino conservam a origem. Os rótulos de IA e os ficheiros de imagem ficam inalterados. Estas alterações não têm Anular; inspecione a pré-visualização antes de aplicar.",
     "literal": "Os nomes completos identificam palavras-chave. As barras são literais: animals/cat e zoo/cat são palavras-chave diferentes. Remover uma atribuição não elimina a foto. Exporte os metadados separadamente para enviar alterações a outras aplicações."
   },
+  "digikam": {
+    "tag_provenance": "Origem da etiqueta",
+    "catalog": "Catálogo digiKam",
+    "branch": "Ramo digiKam",
+    "branch_hint": "Chave de caminho da pré-visualização ou vazio para o nome",
+    "provenance": {
+      "any": "Todas as fontes (união)",
+      "ai": "Apenas etiquetas IA",
+      "manual": "Etiquetas manuais / sidecar",
+      "digikam": "Apenas catálogo digiKam"
+    },
+    "photo_tags": "Etiquetas do catálogo digiKam"
+  },
   "keyword_hierarchy": {
     "title": "Hierarquia de palavras-chave",
     "error": "Não foi possível ler a hierarquia de palavras-chave. Recarregue para tentar novamente.",

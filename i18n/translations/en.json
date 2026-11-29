@@ -4232,6 +4232,19 @@
     "boundary": "Manual keywords are shared catalog metadata. Management affects only photos currently visible to you, not hidden photos. Existing destination assignments keep their origin. AI labels and image files stay unchanged. These changes have no Undo; inspect the preview before applying.",
     "literal": "Full keyword names are identities. Slashes stay literal: animals/cat and zoo/cat are different keywords. Removing an assignment does not delete a photo. Export metadata separately to send changes to other applications."
   },
+  "digikam": {
+    "tag_provenance": "Tag source",
+    "catalog": "DigiKam catalog",
+    "branch": "DigiKam branch",
+    "branch_hint": "Path key from import preview, or leave empty to match the tag name",
+    "provenance": {
+      "any": "All sources (union)",
+      "ai": "AI tags only",
+      "manual": "Manual / sidecar tags",
+      "digikam": "DigiKam catalog only"
+    },
+    "photo_tags": "DigiKam catalog tags"
+  },
   "keyword_hierarchy": {
     "title": "Keyword hierarchy",
     "error": "Could not read the keyword hierarchy. Reload to try again.",

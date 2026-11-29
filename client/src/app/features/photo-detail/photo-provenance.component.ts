@@ -58,6 +58,16 @@ function sharedSource(rows: readonly { sourceLabel: string }[]): string | null {
             } @empty { <p class="m-0 text-[var(--mat-sys-on-surface-variant)]">{{ I18N.metadata_sources.no_tags | translate }}</p> }
             @if (tagSource(); as source) { <p data-provenance-tag-source class="m-0 text-[var(--mat-sys-on-surface-variant)]">{{ I18N.metadata_sources.all_tags | translate:{ source: (source | translate) } }}</p> }
             @if (result.manual_tags_truncated) { <p>{{ I18N.metadata_sources.tag_limit | translate }}</p> }
+            @if (result.digikam_tags?.length) {
+              <p class="m-0 pt-2 font-medium">{{ I18N.digikam.photo_tags | translate }}</p>
+              @for (dk of result.digikam_tags; track dk.path_key) {
+                <div class="flex items-start justify-between gap-2">
+                  <span class="min-w-0 break-words">{{ dk.display_path }}</span>
+                  <span class="shrink-0 text-[var(--mat-sys-on-surface-variant)]">{{ dk.catalog_id }}</span>
+                </div>
+              }
+            }
+            @if (result.digikam_tags_truncated) { <p>{{ I18N.metadata_sources.tag_limit | translate }}</p> }
             @if (result.capture_date_override) { <p class="m-0">{{ I18N.metadata_sources.date_override | translate }}</p> }
             @if (result.gps_override) { <p class="m-0">{{ I18N.metadata_sources.gps_override | translate }}</p> }
           }

@@ -4232,6 +4232,19 @@
     "boundary": "Le parole chiave manuali sono metadati condivisi del catalogo. La gestione riguarda solo le foto attualmente visibili a te, non quelle nascoste. Le assegnazioni esistenti della destinazione conservano la loro origine. Le etichette IA e i file immagine restano invariati. Queste modifiche non si possono annullare; esamina l’anteprima prima di applicarle.",
     "literal": "I nomi completi delle parole chiave ne definiscono l’identità. Le barre restano letterali: animals/cat e zoo/cat sono parole chiave diverse. Rimuovere un’assegnazione non elimina una foto. Esporta i metadati separatamente per inviare le modifiche ad altre applicazioni."
   },
+  "digikam": {
+    "tag_provenance": "Origine del tag",
+    "catalog": "Catalogo digiKam",
+    "branch": "Ramo digiKam",
+    "branch_hint": "Chiave percorso dall’anteprima d’importazione, o vuoto per il nome",
+    "provenance": {
+      "any": "Tutte le fonti (unione)",
+      "ai": "Solo tag IA",
+      "manual": "Tag manuali / sidecar",
+      "digikam": "Solo catalogo digiKam"
+    },
+    "photo_tags": "Tag catalogo digiKam"
+  },
   "keyword_hierarchy": {
     "title": "Gerarchia delle parole chiave",
     "error": "Impossibile leggere la gerarchia delle parole chiave. Ricarica per riprovare.",

@@ -4232,6 +4232,19 @@
     "boundary": "Las palabras clave manuales son metadatos compartidos del catálogo. Su gestión solo afecta a las fotos que puedes ver actualmente, no a las ocultas. Las asignaciones existentes del destino conservan su origen. Las etiquetas de IA y los archivos de imagen no cambian. Estos cambios no se pueden deshacer; inspecciona la vista previa antes de aplicarlos.",
     "literal": "Los nombres completos de las palabras clave son identidades. Las barras siguen siendo literales: animals/cat y zoo/cat son palabras clave distintas. Quitar una asignación no elimina una foto. Exporta los metadatos por separado para enviar los cambios a otras aplicaciones."
   },
+  "digikam": {
+    "tag_provenance": "Origen de la etiqueta",
+    "catalog": "Catálogo digiKam",
+    "branch": "Rama digiKam",
+    "branch_hint": "Clave de ruta de la vista previa de importación, o vacío para el nombre",
+    "provenance": {
+      "any": "Todas las fuentes (unión)",
+      "ai": "Solo etiquetas IA",
+      "manual": "Etiquetas manuales / sidecar",
+      "digikam": "Solo catálogo digiKam"
+    },
+    "photo_tags": "Etiquetas del catálogo digiKam"
+  },
   "keyword_hierarchy": {
     "title": "Jerarquía de palabras clave",
     "error": "No se ha podido leer la jerarquía de palabras clave. Recarga para reintentarlo.",

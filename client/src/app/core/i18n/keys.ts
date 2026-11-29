@@ -4246,6 +4246,19 @@ export const I18N = {
     boundary: "keyword_catalog.boundary",
     literal: "keyword_catalog.literal",
   },
+  digikam: {
+    tag_provenance: "digikam.tag_provenance",
+    catalog: "digikam.catalog",
+    branch: "digikam.branch",
+    branch_hint: "digikam.branch_hint",
+    provenance: {
+      any: "digikam.provenance.any",
+      ai: "digikam.provenance.ai",
+      manual: "digikam.provenance.manual",
+      digikam: "digikam.provenance.digikam",
+    },
+    photo_tags: "digikam.photo_tags",
+  },
   keyword_hierarchy: {
     title: "keyword_hierarchy.title",
     error: "keyword_hierarchy.error",

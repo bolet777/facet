@@ -597,6 +597,29 @@ type RatingOption = 'any' | '1' | '2' | '3' | '4' | '5' | 'zero';
                 </mat-select>
               </mat-form-field>
             }
+            <mat-form-field subscriptSizing="dynamic" class="w-full">
+              <mat-label>{{ I18N.digikam.tag_provenance | translate }}</mat-label>
+              <mat-select [value]="store.filters().tag_provenance"
+                          (selectionChange)="store.updateFilter('tag_provenance', $event.value)">
+                <mat-option value="">{{ I18N.digikam.provenance.any | translate }}</mat-option>
+                <mat-option value="ai">{{ I18N.digikam.provenance.ai | translate }}</mat-option>
+                <mat-option value="manual">{{ I18N.digikam.provenance.manual | translate }}</mat-option>
+                <mat-option value="digikam">{{ I18N.digikam.provenance.digikam | translate }}</mat-option>
+              </mat-select>
+            </mat-form-field>
+            @if (store.filters().tag_provenance === 'digikam') {
+              <mat-form-field subscriptSizing="dynamic" class="w-full">
+                <mat-label>{{ I18N.digikam.catalog | translate }}</mat-label>
+                <input matInput [value]="store.filters().digikam_catalog"
+                       (change)="store.updateFilter('digikam_catalog', $any($event.target).value)" />
+              </mat-form-field>
+              <mat-form-field subscriptSizing="dynamic" class="w-full">
+                <mat-label>{{ I18N.digikam.branch | translate }}</mat-label>
+                <input matInput [value]="store.filters().digikam_tag_path"
+                       (change)="store.updateFilter('digikam_tag_path', $any($event.target).value)"
+                       [placeholder]="I18N.digikam.branch_hint | translate" />
+              </mat-form-field>
+            }
             <app-keyword-catalog />
             <app-keyword-tree />
           </div>

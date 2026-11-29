@@ -4232,6 +4232,19 @@
     "boundary": "手动关键词是共享目录元数据。管理仅影响当前对你可见的照片，不影响隐藏照片。目标位置的现有分配保留其来源。AI 标签和图像文件不变。这些变更无法撤销；应用前请检查预览。",
     "literal": "完整关键词名称即其标识。斜线按字面处理：animals/cat 与 zoo/cat 是不同关键词。移除分配不会删除照片。请单独导出元数据，将变更发送到其他应用。"
   },
+  "digikam": {
+    "tag_provenance": "标签来源",
+    "catalog": "digiKam 目录",
+    "branch": "digiKam 分支",
+    "branch_hint": "导入预览中的路径键，留空则按标签名匹配",
+    "provenance": {
+      "any": "全部来源（并集）",
+      "ai": "仅 AI 标签",
+      "manual": "仅手动 / 附属文件标签",
+      "digikam": "仅 digiKam 目录"
+    },
+    "photo_tags": "digiKam 目录标签"
+  },
   "keyword_hierarchy": {
     "title": "关键词层级",
     "error": "无法读取关键词层级。请重新加载后重试。",

@@ -4232,6 +4232,19 @@
     "boundary": "Les mots-clés manuels sont des métadonnées partagées du catalogue. Leur gestion ne touche que les photos actuellement visibles pour vous, pas les photos masquées. Les attributions existantes à la destination gardent leur origine. Les étiquettes IA et fichiers image restent inchangés. Ces changements n’ont pas d’annulation ; examinez la prévisualisation avant d’appliquer.",
     "literal": "Les noms complets identifient les mots-clés. Les barres obliques restent littérales : animals/cat et zoo/cat sont des mots-clés différents. Retirer une attribution ne supprime pas de photo. Exportez les métadonnées séparément pour transmettre les changements à d’autres applications."
   },
+  "digikam": {
+    "tag_provenance": "Source du tag",
+    "catalog": "Catalogue digiKam",
+    "branch": "Branche digiKam",
+    "branch_hint": "Clé de chemin issue de l’aperçu d’import, ou vide pour le nom du tag",
+    "provenance": {
+      "any": "Toutes les sources (union)",
+      "ai": "Tags IA uniquement",
+      "manual": "Tags manuels / sidecar",
+      "digikam": "Catalogue digiKam uniquement"
+    },
+    "photo_tags": "Tags du catalogue digiKam"
+  },
   "keyword_hierarchy": {
     "title": "Hiérarchie des mots-clés",
     "error": "Impossible de lire la hiérarchie des mots-clés. Rechargez pour réessayer.",

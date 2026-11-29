@@ -65,6 +65,9 @@ export interface GalleryFilters {
   camera: string;
   lens: string;
   tag: string;
+  tag_provenance: '' | 'any' | 'ai' | 'manual' | 'digikam';
+  digikam_catalog: string;
+  digikam_tag_path: string;
   tag_groups: string;
   keyword_branch: string;
   score_presence: string;
@@ -394,7 +397,8 @@ export function setScopePatch(
 
 /** Common string-typed filter keys shared across URL sync, API params, and filter counting. */
 export const RANGE_AND_SELECT_KEYS: (keyof GalleryFilters)[] = [
-  'type', 'camera', 'lens', 'tag', 'tag_groups', 'keyword_branch', 'score_presence', 'person_id', 'person_match', 'composition_pattern', 'search',
+  'type', 'camera', 'lens', 'tag', 'tag_provenance', 'digikam_catalog', 'digikam_tag_path',
+  'tag_groups', 'keyword_branch', 'score_presence', 'person_id', 'person_match', 'composition_pattern', 'search',
   'color_temp', 'hue_bucket', 'quality_tier', 'sequence_override', 'review_status',
   'min_score', 'max_score', 'min_aesthetic', 'max_aesthetic',
   'min_quality_score', 'max_quality_score', 'min_topiq', 'max_topiq',
@@ -433,6 +437,9 @@ export const DEFAULT_FILTERS: GalleryFilters = {
   camera: '',
   lens: '',
   tag: '',
+  tag_provenance: '',
+  digikam_catalog: '',
+  digikam_tag_path: '',
   tag_groups: '',
   keyword_branch: '',
   score_presence: '',

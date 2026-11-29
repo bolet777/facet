@@ -2013,6 +2013,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/filter_options/digikam_catalogs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Digikam Catalogs
+         * @description Registered digiKam catalog sources that have been imported at least once.
+         */
+        get: operations["digikam_catalogs_api_filter_options_digikam_catalogs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filter_options/digikam_tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Digikam Tags
+         * @description Tag tree entries for one digiKam catalog (path_key + display_path).
+         */
+        get: operations["digikam_tags_api_filter_options_digikam_tags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/filter_options/focal_lengths": {
         parameters: {
             query?: never;
@@ -7411,6 +7451,19 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** DigiKamTagSource */
+        DigiKamTagSource: {
+            /** Catalog Id */
+            catalog_id: string;
+            /** Digi Tag Id */
+            digi_tag_id: number;
+            /** Display Path */
+            display_path: string;
+            /** Path Key */
+            path_key: string;
+            /** Synced At */
+            synced_at?: string | null;
+        };
         /** DownloadOption */
         DownloadOption: {
             /** Extension */
@@ -9862,6 +9915,16 @@ export interface components {
         PhotoProvenance: {
             /** Capture Date Override */
             capture_date_override: boolean;
+            /**
+             * Digikam Tags
+             * @default []
+             */
+            digikam_tags?: components["schemas"]["DigiKamTagSource"][];
+            /**
+             * Digikam Tags Truncated
+             * @default false
+             */
+            digikam_tags_truncated?: boolean;
             /** Gps Override */
             gps_override: boolean;
             /** Manual Tags */
@@ -15012,6 +15075,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    digikam_catalogs_api_filter_options_digikam_catalogs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    digikam_tags_api_filter_options_digikam_tags_get: {
+        parameters: {
+            query: {
+                catalog_id: string;
+                query?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
