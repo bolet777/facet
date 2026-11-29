@@ -2,7 +2,22 @@
 
 Restaurer uniquement `/Applications/Facet.app` ne remet pas l’installation dans l’état précédent. L’application lance le clone (`FACET_CODE`) : `viewer.py`, le venv et `client/dist`. La bibliothèque (`install.env`, la base, `data/access.key`) est ailleurs. Ces morceaux ne sont pas dans le même fichier.
 
-Ce document ne déclenche pas de retour arrière. Il décrit ce qui existe vraiment comme sauvegarde, et ce qu’il faudrait remettre ensemble.
+Ce document ne déclenche pas de retour arrière. Il décrit la sauvegarde historique déjà présente, et le mécanisme à utiliser avant une prochaine mise à jour. Aucune sauvegarde complète de l’installation en service n’a été produite par l’ajout de ce mécanisme.
+
+## Sauvegarde à prendre avant la prochaine mise à jour
+
+`bash installer/mac/snapshot-install.sh --root <bibliothèque> --dest <dossier nouveau>` écrit un dossier hors du clone. Le test `verify-snapshot.sh` ne l’exécute que sur une bibliothèque temporaire.
+
+| Dans le dossier | Restauration |
+|-----------------|--------------|
+| `git/HEAD` et `git/code.tar` | Arbre commité exact. Le travail non commité n’y est pas. |
+| `database/library.db` | Base au moment de la sauvegarde, via l’API SQLite (WAL inclus, transaction ouverte exclue). |
+| `config/` et `secrets/access.key` | Fichiers copiés, mode `0600`. Jamais affichés, jamais commités. |
+| `client/dist` | Client compilé, s’il existait. |
+| `bundle/` | Bundle copié, s’il a été passé. |
+| `versions/pip-freeze.txt` | Recette. Le venv lui-même est à reconstruire avec `install.sh`. |
+
+Une base sauvegardée après une migration ne redevient pas l’ancien schéma. Un code plus ancien que `user_version` (noté dans `database/meta.txt`) n’est pas garanti de l’ouvrir. Les photos écrites après la sauvegarde ne sont pas dans le fichier.
 
 ## Référence qui fonctionnait avant les commits du 29 novembre 2026
 

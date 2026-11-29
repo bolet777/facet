@@ -8,6 +8,16 @@ Branche produit : `master`. Ne pas pousser vers `upstream`. Ne pousser `origin/m
 
 Retour arrière : [ROLLBACK.md](ROLLBACK.md). Restaurer seulement le `.app` ne suffit pas.
 
+## Sauvegarde avant une mise à jour
+
+Depuis la racine du clone, avec le dossier bibliothèque explicite. Le script ne lit pas `~/.config/facet` et n’écrit rien dans le clone :
+
+```bash
+bash installer/mac/snapshot-install.sh --root "$FACET_INSTALL_ROOT" --dest "$HOME/.local/share/facet/snapshots/$(date +%Y%m%d%H%M%S)" --bundle /Applications/Facet.app
+```
+
+Cela enregistre ensemble le SHA commité, une archive de cet arbre, la base via l’API de sauvegarde SQLite, `install.env`, la configuration, la clé d’accès (mode `0600`, non affichée), le client compilé s’il est là, et le bundle passé en argument. Le venv n’est pas copié. `MANIFEST.txt` et `CLASSES.txt` dans la destination séparent ce qui est restaurable tel quel, ce qui doit être reconstruit, et ce qui n’est pas garanti après une migration de base. Vérification sans bibliothèque réelle : `bash installer/mac/verify-snapshot.sh`.
+
 ## Avant de fusionner
 
 ```bash
