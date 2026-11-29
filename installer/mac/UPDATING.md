@@ -18,24 +18,38 @@ bash installer/mac/snapshot-install.sh --root "$FACET_INSTALL_ROOT" --dest "$HOM
 
 Cela enregistre ensemble le SHA commité, une archive de cet arbre, la base via l’API de sauvegarde SQLite, `install.env`, la configuration, la clé d’accès (mode `0600`, non affichée), le client compilé s’il est là, et le bundle passé en argument. Le venv n’est pas copié. `MANIFEST.txt` et `CLASSES.txt` dans la destination séparent ce qui est restaurable tel quel, ce qui doit être reconstruit, et ce qui n’est pas garanti après une migration de base. Vérification sans bibliothèque réelle : `bash installer/mac/verify-snapshot.sh`. La restauration qui garde la protection est `restore-snapshot.sh` : elle refuse le bundle `60f79c22`, qui ne transmet pas la clé ([ROLLBACK.md](ROLLBACK.md)). `bash installer/mac/verify-restore-access.sh` et `bash installer/mac/verify-access-webview.sh` couvrent ce refus et une galerie de test, sans l’application installée.
 
-## Avant de fusionner
+## Préparer pendant que l’application tourne
+
+Le viewer lit `viewer.py` et `client/dist` dans `FACET_CODE`. On ne fusionne pas dans ce dossier tant que cette instance tourne.
+
+S’il y a des modifications locales, les conserver (commit sur une branche, ou les laisser en place). `prepare-update.sh` et `switch-update.sh` s’arrêtent sans rien extraire ni fusionner. Ils ne lancent pas `git reset`, `git checkout --` ni `git clean`.
+
+La récupération des références distantes ne change pas les fichiers servis. La préparation extrait le commit dans un worktree séparé, lance la vérification, et construit le client là si `client/` ou `i18n/` diffère. Un échec efface ce worktree. Le clone en service et son viewer restent en place.
+
+`--dest` ne doit pas exister. Un échec l’efface. Après une bascule réussie, il n’est plus là non plus.
 
 ```bash
-cd "$FACET_CODE"
-git status --porcelain
+bash installer/mac/prepare-update.sh \
+  --code "$FACET_CODE" \
+  --dest "$HOME/.local/share/facet/update-worktree"
 ```
 
-S’il y a des modifications locales, les conserver (commit sur une branche, ou les laisser en place). Ne pas lancer `git reset`, `git checkout --` ni `git clean`. `git merge` refuse d’écraser un fichier modifié : régler ce conflit avant de continuer, sans jeter le travail.
+Pas de rebase de `master` déjà publié. Pas de `git pull upstream`. Pas de `git push` à cette étape. `installer/mac` et `merge/upstream-v131` sont des références historiques. Ne pas y commiter.
+
+## Basculer ensuite
 
 ```bash
-git checkout master
-git fetch upstream
-git merge upstream/master
+bash installer/mac/switch-update.sh \
+  --code "$FACET_CODE" \
+  --prepared "$HOME/.local/share/facet/update-worktree" \
+  --root "$FACET_INSTALL_ROOT"
 ```
 
-Pas de rebase de `master` déjà publié. Pas de `git pull upstream`. Pas de `git push` à cette étape. Les conflits les plus probables sont les fichiers de téléchargement du client et `CHANGELOG.md`.
+Cette commande arrête seulement le viewer dont le port, le répertoire de travail, `DB_PATH` et `FACET_CONFIG` sont ceux de ce `--root`, puis fait un fast-forward. Un autre processus sur le port, un historique qui n’est pas un descendant, ou des modifications locales : elle s’arrête sans fusion et sans tuer ce processus. Elle ne lit pas `~/.config/facet`.
 
-`installer/mac` et `merge/upstream-v131` sont des références historiques. Ne pas y commiter.
+Le client construit dans le worktree est copié après le fast-forward, seulement s’il contient `client/dist/client/browser/index.html`. Le venv n’est pas échangé : s’il doit changer, `bash install.sh` vient ensuite, une fois le viewer arrêté.
+
+Si la bascule s’interrompt après l’arrêt, le commit servi n’a pas changé : le worktree reste, et le viewer se relance avec l’ancien code. On peut alors relancer `switch-update.sh`. Rien n’est réinitialisé.
 
 ## Tests qui ne remplacent pas l’application installée
 
@@ -44,6 +58,10 @@ Ils ne font pas `pkill` sur Facet et n’écrivent pas dans `/Applications`.
 | Commande | Effet |
 |----------|--------|
 | `bash installer/mac/verify-launcher-config.sh` | Chemins et clé d’accès, base temporaire. Aucun viewer. |
+| `bash installer/mac/verify-snapshot.sh` | Sauvegarde d’une bibliothèque fictive, base SQLite incluse. |
+| `bash installer/mac/verify-restore-access.sh` | Restauration fictive. Refuse un bundle qui n’ouvre pas la protection. |
+| `bash installer/mac/verify-access-webview.sh` | Galerie de test dans une WKWebView temporaire. Fenêtre de test, pas l’app installée. |
+| `bash installer/mac/verify-update-guard.sh` | Clone et viewer temporaires : modifications locales, échec de construction, bascule. Ne vise pas le port 5001. |
 | `(cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')` | Tests Angular de téléchargement. Compile les sources. Ne produit pas le `dist` servi par l’app. |
 | `bash installer/mac/verify-webview-repro.sh` | Lots, annulation, fichier unique et CSV dans un bundle temporaire (autre identifiant). Fenêtres de test, pas l’app installée. |
 | `bash installer/mac/verify-launcher-isolated.sh` | Lanceur sur une base `/tmp` et le port 58997, avec le venv du clone. Ne vise pas le port de la bibliothèque. Un second `viewer.py` démarre le temps du test. |
@@ -60,7 +78,8 @@ Le test client n’a pas besoin d’un `ng build` préalable. `verify-webview-re
 | `bash installer/mac/verify-launcher-webview.sh` | Même chose, mode webview. |
 | `bash installer/mac/verify-launcher-library.sh` | Lit le nombre de photos de la base configurée. Ne la modifie pas, mais ce n’est pas un test isolé. |
 | `bash rebuild-deploy-mac.sh` | Quitte Facet.app, lance `install.sh`, remplace `/Applications/Facet.app`. |
-| `bash installer/mac/launch-facet.sh stop` | Arrête le viewer géré. |
+| `bash installer/mac/launch-facet.sh stop` | Arrête le viewer géré de la bibliothèque configurée. |
+| `bash installer/mac/switch-update.sh --root …` | Arrête le viewer de ce `--root` seulement, puis fast-forward. |
 
 `rebuild-deploy-mac.sh` depuis la racine du clone :
 
@@ -97,8 +116,8 @@ Ne pas pousser vers `upstream`, et ne pas ouvrir de pull request vers `ncoevoet/
 | Signal | Action, depuis la racine |
 |--------|--------------------------|
 | `requirements*.txt` / lockfiles | `bash install.sh` |
-| `client/` ou `i18n/` | `(cd client && npm ci && npm run build)` ou `bash rebuild-deploy-mac.sh` sans `--skip-client` |
-| `installer/mac/` | `bash rebuild-deploy-mac.sh` (le bundle embarque ces scripts) |
+| `client/` ou `i18n/` | `prepare-update.sh` construit le client dans le worktree. `switch-update.sh` le copie après le fast-forward. |
+| `installer/mac/` | `bash rebuild-deploy-mac.sh` après la bascule (le bundle embarque ces scripts et quitte l’app installée) |
 | Migration `database.py` dans le CHANGELOG | `venv/bin/python database.py` sur votre `DB_PATH` |
 | Conflit sur `scoring_config.json` dans le clone | Ignorer ce fichier du clone : la config utilisée est dans `FACET_INSTALL_ROOT/config/` |
 

@@ -18,7 +18,7 @@ Facet.app (Swift)
     3. WKWebView → `http://127.0.0.1:<FACET_PORT>/`
 ```
 
-Variable d’installation : `FACET_UI=browser|webview` (défaut `browser` jusqu’à livraison). Mises à jour **upstream** : `git pull` sur `FACET_CODE` + rebuild client si nécessaire ; la coquille ne embarque pas les assets Angular.
+Variable d’installation : `FACET_UI=browser|webview` (défaut `browser` jusqu’à livraison). Mises à jour : [UPDATING.md](UPDATING.md) prépare le commit dans un worktree, puis bascule le clone après avoir arrêté le viewer concerné. La coquille n’embarque pas les assets Angular.
 
 ## Points à valider / implémenter
 

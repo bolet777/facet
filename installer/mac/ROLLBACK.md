@@ -44,6 +44,8 @@ Une autre copie, `Facet.app.retired-20261129115432-92002`, annonce la version `0
 
 ## Parcours protégé
 
+La mise à jour qui précède un retour suit [UPDATING.md](UPDATING.md) : préparation dans un worktree, puis bascule. On ne fusionne pas le clone servi par l’application encore ouverte.
+
 Le retour recommandé garde la protection actuelle. `restore-snapshot.sh` refuse, avant d’écrire quoi que ce soit, un bundle qui ne transmet pas `FACET_ACCESS_KEY` ou qui ne fait pas ouvrir `/api/access`. Le bundle `60f79c22` est dans le premier cas : il ne lit pas `data/access.key` et ne définit pas la variable, donc le viewer laisserait la protection inactive. Ce n’est pas un secours. La clé sur disque resterait ignorée. Le script la laisse en place et s’arrête.
 
 ```bash

@@ -19,6 +19,10 @@ Ces scripts **ne remplacent pas** un essai dans Facet.app. Ils ne valident pas l
 | Script | Couverture | Application installée |
 |--------|------------|------------------------|
 | `verify-launcher-config.sh` | Chemins, défauts, clé d’accès, serveur HTTP factice | Non touchée |
+| `verify-snapshot.sh` | Sauvegarde cohérente d’une bibliothèque fictive | Non touchée |
+| `verify-restore-access.sh` | Restauration fictive et refus d’un bundle sans protection | Non touchée |
+| `verify-access-webview.sh` | Galerie de test, clé conservée, WKWebView temporaire | Non touchée |
+| `verify-update-guard.sh` | Préparation et bascule d’un clone temporaire | Non touchée ; un viewer temporaire est arrêté |
 | `verify-launcher-isolated.sh` | Verrou, PID stale, volume, échec démarrage, concurrence — base `/tmp`, port 58997 | Non arrêtée ; un second viewer démarre |
 | `verify-webview-repro.sh` | Lots, annulation, fichier unique, CSV — bundle temporaire | Non quittée |
 | `verify-launcher.sh` | Cycle run/stop sur la bibliothèque configurée, sans ouvrir le navigateur | **Arrêtée** puis relancée |
@@ -29,6 +33,9 @@ Sans quitter l’app, depuis la racine du clone :
 
 ```bash
 bash installer/mac/verify-launcher-config.sh
+bash installer/mac/verify-snapshot.sh
+bash installer/mac/verify-restore-access.sh
+bash installer/mac/verify-update-guard.sh
 (cd client && npx ng test --watch=false --include='src/app/shared/utils/download.spec.ts')
 bash installer/mac/verify-launcher-isolated.sh
 bash installer/mac/verify-webview-repro.sh

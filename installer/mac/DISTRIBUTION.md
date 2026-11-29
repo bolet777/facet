@@ -93,4 +93,4 @@ antérieures. Les synchronisations futures se font sur `master`.
 
 - App Store / sandbox stricte
 - Installateur PKG
-- Mise à jour auto de l’app (Sparkle). Les early adopters techniques suivent [UPDATING.md](UPDATING.md) : fusion sur `master`, tests isolés, puis `rebuild-deploy-mac.sh` si le bundle ou le client doit changer. Pas de `git pull` qui laisserait le shell ou la branche dans un état implicite.
+- Mise à jour auto de l’app (Sparkle). Les early adopters techniques suivent [UPDATING.md](UPDATING.md) : préparation dans un worktree pendant que l’app tourne, bascule par fast-forward après arrêt du seul viewer concerné, puis `rebuild-deploy-mac.sh` si le bundle doit changer. Pas de fusion dans le clone encore servi, et pas de `git pull`.
