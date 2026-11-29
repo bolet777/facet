@@ -195,6 +195,8 @@ fi
 
 cat >"$STAGE/MANIFEST.txt" <<EOF
 format=1
+source_root=$ROOT
+source_code=$CODE
 database=$db_state
 database_user_version=${db_version:-unknown}
 database_bytes=$db_bytes

@@ -16,7 +16,7 @@ Depuis la racine du clone, avec le dossier bibliothèque explicite. Le script ne
 bash installer/mac/snapshot-install.sh --root "$FACET_INSTALL_ROOT" --dest "$HOME/.local/share/facet/snapshots/$(date +%Y%m%d%H%M%S)" --bundle /Applications/Facet.app
 ```
 
-Cela enregistre ensemble le SHA commité, une archive de cet arbre, la base via l’API de sauvegarde SQLite, `install.env`, la configuration, la clé d’accès (mode `0600`, non affichée), le client compilé s’il est là, et le bundle passé en argument. Le venv n’est pas copié. `MANIFEST.txt` et `CLASSES.txt` dans la destination séparent ce qui est restaurable tel quel, ce qui doit être reconstruit, et ce qui n’est pas garanti après une migration de base. Vérification sans bibliothèque réelle : `bash installer/mac/verify-snapshot.sh`.
+Cela enregistre ensemble le SHA commité, une archive de cet arbre, la base via l’API de sauvegarde SQLite, `install.env`, la configuration, la clé d’accès (mode `0600`, non affichée), le client compilé s’il est là, et le bundle passé en argument. Le venv n’est pas copié. `MANIFEST.txt` et `CLASSES.txt` dans la destination séparent ce qui est restaurable tel quel, ce qui doit être reconstruit, et ce qui n’est pas garanti après une migration de base. Vérification sans bibliothèque réelle : `bash installer/mac/verify-snapshot.sh`. La restauration qui garde la protection est `restore-snapshot.sh` : elle refuse le bundle `60f79c22`, qui ne transmet pas la clé ([ROLLBACK.md](ROLLBACK.md)). `bash installer/mac/verify-restore-access.sh` et `bash installer/mac/verify-access-webview.sh` couvrent ce refus et une galerie de test, sans l’application installée.
 
 ## Avant de fusionner
 

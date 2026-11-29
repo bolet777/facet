@@ -124,6 +124,41 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
         return key.isEmpty ? nil : key
     }
 
+    /// Test-only entry. Reads a key file under a temporary directory and uses the
+    /// same `/api/access` load as the installed app. It does not call the launcher,
+    /// so it cannot see ~/.config/facet or the real library.
+    private func openAccessRepro() {
+        let env = ProcessInfo.processInfo.environment
+        let port = env["FACET_ACCESS_REPRO_PORT"] ?? ""
+        guard !port.isEmpty, let url = URL(string: "http://127.0.0.1:\(port)/") else {
+            webViewController?.showError("FACET_ACCESS_REPRO : port invalide")
+            return
+        }
+        if env["FACET_ACCESS_REPRO_BARE"] == "1" {
+            webViewController?.loadGallery(url: url)
+            return
+        }
+        guard let keyPath = env["FACET_ACCESS_REPRO_KEY_FILE"], reproKeyPathAllowed(keyPath),
+              let raw = try? String(contentsOfFile: keyPath, encoding: .utf8) else {
+            webViewController?.showError("FACET_ACCESS_REPRO : clé de test illisible")
+            return
+        }
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else {
+            webViewController?.showError("FACET_ACCESS_REPRO : clé de test vide")
+            return
+        }
+        webViewController?.loadGallery(url: url, accessKey: key)
+    }
+
+    private func reproKeyPathAllowed(_ path: String) -> Bool {
+        if path.hasPrefix("/tmp/") || path.hasPrefix("/private/tmp/") {
+            return true
+        }
+        let tmp = NSTemporaryDirectory()
+        return !tmp.isEmpty && path.hasPrefix(tmp)
+    }
+
     private func openWebGallery(_ url: URL) {
         if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
             webViewController?.loadGallery(url: url)
@@ -244,6 +279,13 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         scriptURL = script
+        if ProcessInfo.processInfo.environment["FACET_ACCESS_REPRO"] == "1" {
+            let wvc = FacetWebViewController()
+            webViewController = wvc
+            wvc.showWaiting("Démarrage de Facet…")
+            openAccessRepro()
+            return
+        }
         uiMode = resolveUIMode()
 
         if uiMode == "webview" {

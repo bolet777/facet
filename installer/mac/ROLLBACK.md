@@ -42,23 +42,26 @@ Une autre copie, `Facet.app.retired-20261129115432-92002`, annonce la version `0
 - L’ancien `install.env` octet pour octet. La ligne `DB_PATH` vers `data/librairies_scores.db` a été ajoutée. L’ancien lanceur utilisait déjà ce nom quand `DB_PATH` était absent. La ligne explicite reste valable pour l’ancien et le nouveau lanceur. Ne pas l’enlever pour revenir en arrière.
 - `data/access.key`. Le nouveau lanceur l’a créée (mode `0600`). Elle n’est pas un mot de passe du viewer. Ne pas la supprimer, ne pas la journaliser, et ne pas désactiver `FACET_ACCESS_KEY` pour simplifier un retour.
 
-## Quoi remettre ensemble
+## Parcours protégé
 
-Le bundle sauvegardé embarque les scripts **sans** clé d’accès. Il ne lit pas `data/access.key` et ne définit pas `FACET_ACCESS_KEY`. Le viewer n’active le contrôle de `api/access_key.py` que si cette variable est présente. Avec ce bundle, le fichier de clé peut rester : il est ignoré, et la galerie n’a pas besoin du cookie `facet_access`.
+Le retour recommandé garde la protection actuelle. `restore-snapshot.sh` refuse, avant d’écrire quoi que ce soit, un bundle qui ne transmet pas `FACET_ACCESS_KEY` ou qui ne fait pas ouvrir `/api/access`. Le bundle `60f79c22` est dans le premier cas : il ne lit pas `data/access.key` et ne définit pas la variable, donc le viewer laisserait la protection inactive. Ce n’est pas un secours. La clé sur disque resterait ignorée. Le script la laisse en place et s’arrête.
 
-Le bundle construit depuis `master` actuel passe la clé au viewer et ouvre une fois `/api/access`. Ce code existe déjà dans `60f79c22` (`api/access_key.py` vient de l’amont). L’ancien bundle ne l’utilise simplement pas.
+```bash
+bash installer/mac/restore-snapshot.sh --check-bundle /chemin/vers/Facet.app
+```
 
-| Problème | Remettre ensemble | Laisser |
-|----------|-------------------|---------|
-| Régression dans les commits après `60f79c22` | Code du clone à ce SHA **et** le bundle sauvegardé (les scripts sont dans le bundle). Reconstruire `client/dist` depuis ce SHA : `(cd client && npm ci && npm run build)` depuis la racine. | `install.env`, la base, `data/access.key` |
-| Le `.app` seul est en cause, le clone actuel convient | Soit recopier le bundle sauvegardé, soit `bash rebuild-deploy-mac.sh` depuis le commit voulu. Un bundle ancien sur un clone récent **désactive** le contrôle d’accès (les scripts anciens ne passent pas la clé) sans casser la galerie. | La clé sur disque |
-| `client/dist` incohérent avec le code | Rebuild du client depuis le commit réellement extrait. Le bundle sauvegardé ne contient pas Angular. | — |
-| venv inutilisable | `bash install.sh` depuis la racine du commit extrait. Il n’y a pas de venv à recopier. | — |
-| Code antérieur à `60f79c22` | Ne pas le faire sur cette base. Voir les migrations ci-dessous. | — |
+La commande quitte 0 seulement si ce bundle transmet la clé et ouvre `/api/access`. Elle ne copie pas l’application installée.
 
-Ne pas combiner le bundle **nouveau** avec un clone d’avant `api/access_key.py` (par exemple `5f047288`). Le bundle demanderait `/api/access`, route absente, et la fenêtre ne joindrait pas la galerie. Ne pas exporter `FACET_ACCESS_KEY` dans le shell pour « aider » un ancien script : un viewer ancien qui hériterait de la variable activerait le contrôle sans que la fenêtre sache poser le cookie.
+| Code | Bundle / lanceur | Client | Résultat |
+|------|------------------|--------|----------|
+| `master` actuel | bundle actuel | `client/dist` de ce code | Protégé. C’est le parcours normal. |
+| `60f79c22` (la route `api/access_key.py` est déjà là) | bundle actuel, pas le bundle sauvegardé | client reconstruit depuis ce SHA, `(cd client && npm ci && npm run build)` depuis la racine | Protégé : le serveur a la route, la fenêtre actuelle pose le cookie. |
+| n’importe quel code | bundle `60f79c22` | n’importe lequel | Refusé. La protection serait inactive. |
+| code d’avant `api/access_key.py` (`5f047288`) | bundle actuel | n’importe lequel | Refusé. `/api/access` manquerait. La clé n’est pas retirée pour contourner ça. |
 
-`git checkout` du SHA, si l’arbre est propre, ne restaure ni `dist/` ni le venv ni le bundle. Après le checkout il faut encore le client construit et le bundle qui correspond.
+Le venv n’est pas dans le bundle. S’il est inutilisable, `bash install.sh` depuis la racine du commit choisi le reconstruit. `git checkout` ne restaure ni `dist/` ni le venv.
+
+Ne pas exporter `FACET_ACCESS_KEY` dans le shell pour faire accepter un ancien script.
 
 ## Migrations de base
 
@@ -70,10 +73,10 @@ En deçà, ce n’est plus vrai. La bibliothèque a été ouverte par le viewer 
 
 À faire seulement le jour où une restauration est décidée. Les contrôler dans l’ordre :
 
-1. `git rev-parse HEAD` égale le SHA visé, et `plutil -extract FacetBuildCommit raw /Applications/Facet.app/Contents/Info.plist` égale le bundle que vous croyez lancer (le bundle sauvegardé : `60f79c22`).
+1. `git rev-parse HEAD` égale le SHA visé. `bash installer/mac/restore-snapshot.sh --check-bundle` sur l’application qui va servir quitte 0. Le bundle `60f79c22` ne passe pas ce contrôle.
 2. Le fichier de base configuré est toujours celui d’avant (même chemin, pas un fichier vide créé par un essai).
 3. `data/access.key` est toujours là, mode `0600`. Ne pas l’afficher.
-4. Santé HTTP, sans imprimer la clé. Bundle **ancien** : `GET /health` répond 200 sans en-tête. Bundle **nouveau** : 403 sans clé, 200 avec `X-Facet-Access-Key`. Un 403 avec l’ancien bundle veut dire qu’un viewer lancé autrement a encore la variable : ne pas effacer la clé, arrêter ce viewer et relancer avec le bundle choisi.
+4. Santé HTTP, sans imprimer la clé. Sans cookie ni en-tête : 403. Avec `X-Facet-Access-Key` ou le cookie `facet_access` posé par `/api/access` : 200. Un 200 sans clé veut dire que le processus n’a pas reçu `FACET_ACCESS_KEY` : ne pas effacer la clé, arrêter ce processus et relancer avec un bundle qui transmet la clé.
 5. Ouvrir la galerie dans l’app et confirmer qu’elle s’affiche. Le code HTTP ne suffit pas.
 6. Journaux du lanceur : ils ne doivent pas contenir la clé. Les consulter sans les recopier ici s’ils peuvent contenir autre chose de privé.
 
