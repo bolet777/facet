@@ -228,8 +228,9 @@ class TestAsyncSingleFlight:
             assert computing.wait(timeout=10)
             waiter = asyncio.create_task(
                 api_config._get_stats_cached_async("bridged-key", _fail_if_computed_async))
-            await asyncio.sleep(0.2)
-            assert ticks > 3
+            ticks_before_wait = ticks
+            await asyncio.sleep(0.25)
+            assert ticks > ticks_before_wait, f"event loop stalled while waiting (ticks={ticks})"
             assert not waiter.done()
             gate.set()
             assert await asyncio.wait_for(waiter, timeout=10) == {"value": "from-thread"}
