@@ -4246,7 +4246,23 @@
       "manual": "Manuelle / Sidecar-Tags",
       "digikam": "Nur digiKam-Katalog"
     },
-    "photo_tags": "digiKam-Katalog-Tags"
+    "photo_tags": "digiKam-Katalog-Tags",
+    "sync_button": "digiKam-Tags synchronisieren",
+    "sync_preview": "Vorschau",
+    "sync_confirm": "Diese Tags importieren",
+    "sync_cancel": "Abbrechen",
+    "sync_progress": "Import läuft",
+    "sync_last": "Letzte erfolgreiche Synchronisierung: {date}",
+    "sync_added": "{count} Zuordnungen hinzufügen",
+    "sync_kept": "{count} bereits vorhanden",
+    "sync_excluded": "{count} interne Tags ausgelassen",
+    "sync_done": "Import beendet: {added} hinzugefügt, {kept} bereits vorhanden",
+    "sync_busy": "Ein digiKam-Import läuft bereits",
+    "sync_error": "Der Katalog konnte nicht gelesen werden. Nichts wurde importiert.",
+    "sync_open": "digiKam ist geöffnet. Beenden Sie es und starten Sie die Vorschau erneut. Nichts wurde importiert.",
+    "sync_empty": "Kein digiKam-Katalog ist konfiguriert",
+    "sync_readonly": "Der digiKam-Katalog und die Bilder bleiben schreibgeschützt",
+    "sync_pick": "Katalog"
   },
   "keyword_hierarchy": {
     "title": "Schlagworthierarchie",

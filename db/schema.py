@@ -1090,6 +1090,20 @@ DIGIKAM_ASSIGNMENT_TOMBSTONES_COLUMNS = [
     ('created_at', 'TEXT NOT NULL DEFAULT (datetime(\'now\'))'),
 ]
 
+# Last viewer sync for one configured catalog. Counts only: the catalog path
+# stays in digikam_catalog_sources and is not copied here.
+DIGIKAM_SYNC_RECEIPTS_COLUMNS = [
+    ('catalog_id', 'TEXT NOT NULL'),
+    ('last_success_at', 'TEXT'),
+    ('added', 'INTEGER NOT NULL DEFAULT 0'),
+    ('kept', 'INTEGER NOT NULL DEFAULT 0'),
+    ('photos', 'INTEGER NOT NULL DEFAULT 0'),
+    ('definitions', 'INTEGER NOT NULL DEFAULT 0'),
+    ('excluded_assignments', 'INTEGER NOT NULL DEFAULT 0'),
+    ('last_attempt_at', 'TEXT'),
+    ('last_attempt_status', 'TEXT'),
+]
+
 DIGIKAM_INDEXES = [
     ('idx_digikam_tag_definitions_catalog_name', 'digikam_tag_definitions', 'catalog_id, name_key'),
     ('idx_digikam_tag_definitions_parent', 'digikam_tag_definitions', 'catalog_id, parent_path_key'),

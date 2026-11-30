@@ -88,6 +88,10 @@ A private snapshot is taken instead, and only after a closed-catalog check:
 - A `-shm` file without a `-wal` file fails with `journal_missing`. A truncated or unreadable journal fails with `invalid` or `interrupted`. Those results have no removal list and do not ask you to delete the journal: reconciliation does not delete assignments when the read did not finish.
 - A catalog whose tables exist and that really has no assignments is a successful empty read. A file that is not a digiKam database, or a snapshot that fails `PRAGMA quick_check`, is not.
 
+## Viewer
+
+An edition session can start the same additive import from the gallery filter sidebar. The button reads the catalogs configured above. It shows a preview (assignments to add, assignments already stored, internal tags left out), then asks for confirmation before writing. The write is additive: it does not remove assignments that disappeared from digiKam. A second preview or import is refused while one is running. When it finishes, the sidebar keeps the last successful time (`dd/MM/yyyy`) and the added and kept counts in `digikam_sync_receipts`. The digiKam file and the image files are not opened for writing. AI tags and manual tags are not modified.
+
 ## Limits
 
 - Only photos **already in Facet** are linked; unmatched digiKam paths are reported, never auto-scanned.

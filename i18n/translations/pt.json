@@ -4246,7 +4246,23 @@
       "manual": "Etiquetas manuais / sidecar",
       "digikam": "Apenas catálogo digiKam"
     },
-    "photo_tags": "Etiquetas do catálogo digiKam"
+    "photo_tags": "Etiquetas do catálogo digiKam",
+    "sync_button": "Sincronizar etiquetas do digiKam",
+    "sync_preview": "Pré-visualizar",
+    "sync_confirm": "Importar estas etiquetas",
+    "sync_cancel": "Cancelar",
+    "sync_progress": "Importação em curso",
+    "sync_last": "Última sincronização bem-sucedida: {date}",
+    "sync_added": "{count} atribuições a adicionar",
+    "sync_kept": "{count} já presentes",
+    "sync_excluded": "{count} etiquetas internas excluídas",
+    "sync_done": "Importação concluída: {added} adicionadas, {kept} já presentes",
+    "sync_busy": "Já existe uma importação digiKam em curso",
+    "sync_error": "O catálogo não pôde ser lido. Nada foi importado.",
+    "sync_open": "O digiKam está aberto. Feche-o e volte a pré-visualizar. Nada foi importado.",
+    "sync_empty": "Nenhum catálogo digiKam está configurado",
+    "sync_readonly": "O catálogo digiKam e as imagens permanecem só de leitura",
+    "sync_pick": "Catálogo"
   },
   "keyword_hierarchy": {
     "title": "Hierarquia de palavras-chave",

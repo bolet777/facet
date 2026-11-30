@@ -44,6 +44,7 @@ import { I18N, i18nKeys } from '../../core/i18n/keys';
 import { isUnavailableKey, unavailableSet } from '../../shared/utils/unavailable-metrics';
 import { MetricSparklineComponent } from '../../shared/components/metric-sparkline/metric-sparkline.component';
 import { TagGroupsComponent } from './tag-groups.component';
+import { DigikamSyncButtonComponent } from './digikam-sync-button.component';
 import { KeywordCatalogComponent } from './keyword-catalog.component';
 import { KeywordTreeComponent } from './keyword-tree.component';
 import { ScorePresenceComponent } from './score-presence.component';
@@ -270,7 +271,7 @@ type RatingOption = 'any' | '1' | '2' | '3' | '4' | '5' | 'zero';
     MatDialogModule,
     TranslatePipe,
     FilterDisplayPipe,
-    TagGroupsComponent, KeywordCatalogComponent, KeywordTreeComponent,
+    TagGroupsComponent, DigikamSyncButtonComponent, KeywordCatalogComponent, KeywordTreeComponent,
     ScorePresenceComponent,
     PersonThumbnailUrlPipe,
   ],
@@ -640,6 +641,7 @@ type RatingOption = 'any' | '1' | '2' | '3' | '4' | '5' | 'zero';
                 }
               }
             }
+            <app-digikam-sync-button />
             <app-keyword-catalog />
             <app-keyword-tree />
           </div>

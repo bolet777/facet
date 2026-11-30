@@ -14,6 +14,7 @@ from typing import Any
 from db.schema import (
     DIGIKAM_ASSIGNMENT_TOMBSTONES_COLUMNS,
     DIGIKAM_CATALOG_SOURCES_COLUMNS,
+    DIGIKAM_SYNC_RECEIPTS_COLUMNS,
     DIGIKAM_TAG_DEFINITIONS_COLUMNS,
     PHOTO_DIGIKAM_TAG_ASSIGNMENTS_COLUMNS,
 )
@@ -111,6 +112,13 @@ def create_digikam_schema(conn) -> None:
             "digikam_assignment_tombstones",
             DIGIKAM_ASSIGNMENT_TOMBSTONES_COLUMNS,
             constraints=["PRIMARY KEY (photo_path, catalog_id, path_key)"],
+        )
+    )
+    conn.execute(
+        _build_create_table_sql(
+            "digikam_sync_receipts",
+            DIGIKAM_SYNC_RECEIPTS_COLUMNS,
+            constraints=["PRIMARY KEY (catalog_id)"],
         )
     )
     conn.execute(

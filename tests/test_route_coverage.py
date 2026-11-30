@@ -48,6 +48,8 @@ PUBLIC_ROUTES = [
 # install without viewer.edition_password became read-only.
 AUTH_ROUTES = [
     '/api/manual_tags/hierarchy',
+    '/api/digikam/sync/catalogs',
+    '/api/digikam/sync/status',
     '/api/export/sidecar_jobs',
     '/api/organization_history',
     '/api/photos',

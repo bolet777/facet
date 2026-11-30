@@ -4246,7 +4246,23 @@
       "manual": "Manual / sidecar tags",
       "digikam": "DigiKam catalog only"
     },
-    "photo_tags": "DigiKam catalog tags"
+    "photo_tags": "DigiKam catalog tags",
+    "sync_button": "Sync digiKam tags",
+    "sync_preview": "Preview",
+    "sync_confirm": "Import these tags",
+    "sync_cancel": "Cancel",
+    "sync_progress": "Import in progress",
+    "sync_last": "Last successful sync: {date}",
+    "sync_added": "{count} assignments to add",
+    "sync_kept": "{count} already present",
+    "sync_excluded": "{count} internal tags left out",
+    "sync_done": "Import finished: {added} added, {kept} already present",
+    "sync_busy": "Another digiKam import is already running",
+    "sync_error": "The catalog could not be read. Nothing was imported.",
+    "sync_open": "digiKam is open. Quit it, then preview again. Nothing was imported.",
+    "sync_empty": "No digiKam catalog is configured",
+    "sync_readonly": "The digiKam catalog and the image files stay read-only",
+    "sync_pick": "Catalog"
   },
   "keyword_hierarchy": {
     "title": "Keyword hierarchy",

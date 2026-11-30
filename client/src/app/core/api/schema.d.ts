@@ -1578,6 +1578,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/digikam/sync/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Sync */
+        post: operations["apply_sync_api_digikam_sync_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/digikam/sync/catalogs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalogs */
+        get: operations["list_catalogs_api_digikam_sync_catalogs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/digikam/sync/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Status */
+        get: operations["job_status_api_digikam_sync_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/digikam/sync/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Sync */
+        post: operations["preview_sync_api_digikam_sync_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/digikam/sync/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sync Status */
+        get: operations["sync_status_api_digikam_sync_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/download": {
         parameters: {
             query?: never;
@@ -11792,6 +11877,115 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** SyncCatalog */
+        SyncCatalog: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** SyncCatalogsResponse */
+        SyncCatalogsResponse: {
+            /** Catalogs */
+            catalogs: components["schemas"]["SyncCatalog"][];
+        };
+        /** SyncJob */
+        SyncJob: {
+            /** Added */
+            added?: number | null;
+            /** Catalog Id */
+            catalog_id: string;
+            /** Definitions */
+            definitions?: number | null;
+            /** Error */
+            error?: string | null;
+            /** Excluded Assignments */
+            excluded_assignments?: number | null;
+            /** Job Id */
+            job_id: string;
+            /** Kept */
+            kept?: number | null;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "importing" | "done" | "error";
+            /** Photos */
+            photos?: number | null;
+        };
+        /** SyncJobStart */
+        SyncJobStart: {
+            /** Job Id */
+            job_id: string;
+            /**
+             * Phase
+             * @constant
+             */
+            phase: "importing";
+        };
+        /** SyncPreview */
+        SyncPreview: {
+            /** Catalog Id */
+            catalog_id: string;
+            /** Definitions */
+            definitions: number;
+            /** Excluded Assignments */
+            excluded_assignments: number;
+            /** Photos */
+            photos: number;
+            /** Would Add */
+            would_add: number;
+            /** Would Keep */
+            would_keep: number;
+            /** Would Remove */
+            would_remove: number;
+        };
+        /** SyncPreviewRequest */
+        SyncPreviewRequest: {
+            /** Catalog Id */
+            catalog_id: string;
+        };
+        /** SyncReceipt */
+        SyncReceipt: {
+            /**
+             * Added
+             * @default 0
+             */
+            added?: number;
+            /** Catalog Id */
+            catalog_id: string;
+            /**
+             * Definitions
+             * @default 0
+             */
+            definitions?: number;
+            /**
+             * Excluded Assignments
+             * @default 0
+             */
+            excluded_assignments?: number;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept?: number;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Last Attempt Status */
+            last_attempt_status?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
+            /**
+             * Photos
+             * @default 0
+             */
+            photos?: number;
+        };
+        /** SyncStatusResponse */
+        SyncStatusResponse: {
+            /** Receipts */
+            receipts: components["schemas"]["SyncReceipt"][];
+        };
         /** TestWebhookRequest */
         TestWebhookRequest: {
             /** Url */
@@ -14429,6 +14623,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_sync_api_digikam_sync_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobStart"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalogs_api_digikam_sync_catalogs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncCatalogsResponse"];
+                };
+            };
+        };
+    };
+    job_status_api_digikam_sync_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_sync_api_digikam_sync_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_status_api_digikam_sync_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncStatusResponse"];
                 };
             };
         };

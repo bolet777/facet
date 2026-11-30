@@ -4246,7 +4246,23 @@
       "manual": "仅手动 / 附属文件标签",
       "digikam": "仅 digiKam 目录"
     },
-    "photo_tags": "digiKam 目录标签"
+    "photo_tags": "digiKam 目录标签",
+    "sync_button": "同步 digiKam 标签",
+    "sync_preview": "预览",
+    "sync_confirm": "导入这些标签",
+    "sync_cancel": "取消",
+    "sync_progress": "正在导入",
+    "sync_last": "上次成功同步：{date}",
+    "sync_added": "将添加 {count} 个分配",
+    "sync_kept": "已有 {count} 个",
+    "sync_excluded": "已排除 {count} 个内部标签",
+    "sync_done": "导入完成：新增 {added}，已有 {kept}",
+    "sync_busy": "已有一个 digiKam 导入正在进行",
+    "sync_error": "无法读取目录。没有导入任何内容。",
+    "sync_open": "digiKam 正在运行。请先退出，然后重新预览。没有导入任何内容。",
+    "sync_empty": "尚未配置 digiKam 目录",
+    "sync_readonly": "digiKam 目录和图像文件保持只读",
+    "sync_pick": "目录"
   },
   "keyword_hierarchy": {
     "title": "关键词层级",
