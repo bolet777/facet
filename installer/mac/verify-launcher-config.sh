@@ -105,27 +105,70 @@ else
   _assert "launcher.log not created for path lookup" test ! -f "$ACCESS/logs/launcher.log"
 fi
 
+# curl exits 7 as soon as the port refuses the connection; --connect-timeout
+# does not retry that. A fixed sleep therefore probes an empty port whenever
+# the background interpreter is still starting, and the old bare curl treated
+# that same refusal as "the server rejected an anonymous request". Wait until
+# this stub is listening, then require the launcher's keyed probe to succeed
+# and an anonymous probe to receive HTTP 403.
+TRACE="$ROOT/health-trace"
+: >"$TRACE"
 python3 - <<PY &
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 key = open("$key_path", "r", encoding="utf-8").read().strip()
+trace = "$TRACE"
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        ok = self.path.split("?", 1)[0] == "/health" and self.headers.get("X-Facet-Access-Key") == key
-        self.send_response(200 if ok else 403)
+        got = self.headers.get("X-Facet-Access-Key")
+        match = got == key
+        path_ok = self.path.split("?", 1)[0] == "/health"
+        code = 200 if path_ok and match else 403
+        with open(trace, "a", encoding="utf-8") as fh:
+            fh.write("header=%d match=%d code=%d\n" % (int(got is not None), int(match), code))
+        self.send_response(code)
         self.end_headers()
     def log_message(self, fmt, *args):
         return
 ThreadingHTTPServer(("127.0.0.1", $PORT), H).serve_forever()
 PY
 gate_pid=$!
-sleep 0.3
-health_rc=0
-FACET_INSTALL_ROOT="$ACCESS" bash -c 'set -euo pipefail; . "$1"; . "$2"; _facet_health_ok' \
-  _ "$SCRIPT_DIR/facet-env.sh" "$SCRIPT_DIR/facet-process.sh" || health_rc=$?
-_assert "health accepts the key header" test "$health_rc" -eq 0
-bare_rc=0
-curl -sf --max-time 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 || bare_rc=$?
-_assert "health without the key is refused" test "$bare_rc" -ne 0
+listener_ready=0
+for _ in {1..40}; do
+  if ! kill -0 "$gate_pid" 2>/dev/null; then
+    break
+  fi
+  if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t >/dev/null 2>&1; then
+    listener_ready=1
+    break
+  fi
+  sleep 0.05
+done
+_assert "stub listens before the health check" test "$listener_ready" -eq 1
+_health_diag() {
+  local http="000" curl_rc=0 err=""
+  http="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 4 \
+    -H "X-Facet-Access-Key: $(tr -d '\r\n' <"$key_path")" \
+    "http://127.0.0.1:$PORT/health" 2>"$ROOT/curl.err")" || curl_rc=$?
+  if [[ -s "$ROOT/curl.err" ]]; then
+    err="$(tr '\n' ' ' <"$ROOT/curl.err")"
+    err="${err//$key/[key]}"
+  fi
+  echo "health diag: launcher_exit=${health_rc} retry_curl_exit=${curl_rc} http=${http} key_bytes=${#key} port=${PORT} host=127.0.0.1" >&2
+  [[ -n "$err" ]] && echo "health diag: ${err}" >&2
+  [[ -s "$TRACE" ]] && echo "health diag: stub $(tail -n 1 "$TRACE")" >&2
+}
+if [[ "$listener_ready" -eq 1 ]]; then
+  health_rc=0
+  FACET_INSTALL_ROOT="$ACCESS" bash -c 'set -euo pipefail; . "$1"; . "$2"; _facet_health_ok' \
+    _ "$SCRIPT_DIR/facet-env.sh" "$SCRIPT_DIR/facet-process.sh" || health_rc=$?
+  if [[ "$health_rc" -ne 0 ]]; then
+    _health_diag
+  fi
+  _assert "health accepts the key header" test "$health_rc" -eq 0
+  bare_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 2 \
+    "http://127.0.0.1:$PORT/health" || true)"
+  _assert "health without the key is refused" test "$bare_code" = "403"
+fi
 status_out="$(launch status || true)"
 _assert "status hides the key" _lacks "$key" <(printf '%s' "$status_out")
 kill "$gate_pid" 2>/dev/null || true
