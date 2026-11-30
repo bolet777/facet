@@ -4391,6 +4391,7 @@ def main():
         from config_resolve import load_resolved
         from db.digikam import parse_root_prefix_map
         from processing.digikam_import import digikam_catalogs_from_config, import_digikam_tags
+        from processing.sqlite_readonly import ConsistentReadError, open_consistent_readonly
         root = None if args.import_digikam_tags == 'all' else args.import_digikam_tags
         catalog_id = args.digikam_catalog_id
         db_path = args.digikam_db
@@ -4415,7 +4416,7 @@ def main():
             sys.exit(1)
         try:
             if args.dry_run:
-                connection = closing(sqlite3.connect(Path(args.db).resolve().as_uri() + '?mode=ro', uri=True))
+                connection = closing(open_consistent_readonly(args.db))
             else:
                 init_database(args.db)
                 connection = get_connection(args.db)
@@ -4436,7 +4437,7 @@ def main():
                 )
                 if not args.dry_run:
                     conn.commit()
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError, ConsistentReadError) as exc:
             if not args.dry_run:
                 raise
             logger.error("DigiKam import preview failed: %s", exc)

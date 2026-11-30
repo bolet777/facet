@@ -20,21 +20,51 @@ from db.digikam import (
     path_key_from_segments,
 )
 from db.transactions import savepoint
+from processing.sqlite_readonly import ConsistentReadError, open_consistent_readonly
 
 logger = logging.getLogger(__name__)
 
 _PLAN_DETAIL_LIMIT = 200
+_DIGIKAM_TABLES = ("AlbumRoots", "Albums", "ImageTags", "Images", "Tags")
 
 
 def open_digikam_catalog(db_path: str | os.PathLike[str]) -> sqlite3.Connection:
+    """Open a consistent read-only view of a digiKam catalog.
+
+    The source directory is not written. See ``processing.sqlite_readonly``.
+    """
     resolved = Path(db_path).resolve()
     if not resolved.is_file():
-        raise DigiKamCatalogError(f"digiKam database not found: {resolved}")
-    uri = resolved.as_uri() + "?mode=ro&nolock=1"
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    conn.execute("SELECT 1 FROM sqlite_master LIMIT 1")
-    return conn
+        raise DigiKamCatalogError(
+            f"digiKam database not found: {resolved}", reason="missing")
+    try:
+        conn = open_consistent_readonly(resolved)
+    except ConsistentReadError as exc:
+        message = str(exc)
+        if exc.reason == "busy":
+            message = (
+                "digiKam catalog changed while it was read. Close digiKam, or leave it "
+                "open without writing, and retry. The catalog files were not modified."
+            )
+        raise DigiKamCatalogError(message, reason=exc.reason) from exc
+    try:
+        conn.row_factory = sqlite3.Row
+        found = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        missing = [name for name in _DIGIKAM_TABLES if name not in found]
+        if missing:
+            raise DigiKamCatalogError(
+                "digiKam catalog is incomplete (missing " + ", ".join(missing) + ")",
+                reason="invalid",
+            )
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _build_tag_paths(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
@@ -175,7 +205,14 @@ def import_digikam_tags(
     try:
         dk_conn = open_digikam_catalog(digikam_db_path)
     except (DigiKamCatalogError, sqlite3.Error) as exc:
-        return {"error": "catalog_unavailable", "message": str(exc)}
+        failure: dict[str, Any] = {
+            "error": "catalog_unavailable",
+            "message": str(exc),
+        }
+        reason = getattr(exc, "reason", None)
+        if reason:
+            failure["reason"] = reason
+        return failure
 
     with closing(dk_conn):
         try:

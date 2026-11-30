@@ -23,7 +23,15 @@ DISPLAY_PATH_SEP = "|"
 
 
 class DigiKamCatalogError(ValueError):
-    """The digiKam catalog could not be read or interpreted."""
+    """The digiKam catalog could not be read or interpreted.
+
+    ``reason`` is a stable token (``missing``, ``busy``, ``journal_missing``,
+    ``invalid``, ``interrupted``). A failed read is never an empty catalog.
+    """
+
+    def __init__(self, message: str, *, reason: str = "unavailable") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 def normalize_segment(value: str) -> str:
