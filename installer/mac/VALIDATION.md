@@ -120,7 +120,18 @@ Le correctif fait deux choses. Le bundle construit reçoit une signature ad hoc 
 | Cmd+Q | L’application et son serveur quittent |
 | Relance depuis le Dock | L’application se relance |
 
-Ces quatre gestes ne sont pas rejoués par les scripts. Les scripts ne voient ni le filtre, ni le fichier téléchargé, ni le rendu de la fenêtre.
+Ces quatre gestes ne sont pas rejoués par les scripts. Les scripts ne voient ni le filtre, ni le fichier téléchargé, ni le rendu de la fenêtre. Ils précèdent le commit : le bundle alors installé portait encore `FacetBuildCommit` `7e83c063` et l’arborescence « modifiée ».
+
+**Validation manuelle de l’utilisateur sur le bundle installé**, le 30/11/2026, après installation de `2a047240b3fdc5cfc1fc403415e6134d39acbead` dans `/Applications/Facet.app` :
+
+| Scénario | Résultat |
+|----------|----------|
+| Lancement depuis le Dock | L’application se lance |
+| Filtre digiKam → `librairie-dk` → Architecture | 43 photos |
+| Téléchargement d’une photo | Le téléchargement fonctionne |
+| Cmd+Q, puis relance depuis le Dock | L’application quitte, puis se relance |
+
+Cette passe porte sur le bundle dont le commit embarqué est `2a047240`. Elle est distincte de l’essai manuel ci-dessus, effectué avant le commit, et des contrôles automatisés ci-dessous, qui n’ouvrent ni cette fenêtre ni la bibliothèque réelle.
 
 **Contrôles automatisés** (agent, bibliothèques et bundles temporaires, application installée non remplacée par ces scripts) :
 
