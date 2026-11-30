@@ -322,7 +322,12 @@ export class GalleryCriteriaComponent {
   const updates:Partial<GalleryFilters>={};
   for(const key of chip.clearKeys){
    const typed=key as keyof GalleryFilters;
+   // Include-sub-tags is on by default: the chip exists only while it is off, so clearing restores it.
+   if(typed==='digikam_include_descendants'){updates.digikam_include_descendants=true;continue;}
    Object.assign(updates,{[typed]:typeof this.store.filters()[typed]==='boolean'?false:''});
+  }
+  if(chip.clearKeys.some(key=>key==='tag_provenance'||key==='digikam_catalog'||key==='digikam_tag_path')){
+   updates.digikam_include_descendants=true;
   }
   void this.store.updateFilters(updates);
  }
@@ -402,6 +407,36 @@ protected readonly activeFilterChips = computed<{ id: string; labelKey: string; 
 
     // Simple string/select filters
     if (f.tag) chips.push({ id: 'tag', labelKey: 'gallery.tag', value: f.tag, clearKeys: ['tag'] });
+    if (f.tag_provenance) {
+      const provenanceKey = f.tag_provenance === 'ai' ? I18N.digikam.provenance.ai
+        : f.tag_provenance === 'manual' ? I18N.digikam.provenance.manual
+        : f.tag_provenance === 'digikam' ? I18N.digikam.provenance.digikam
+        : I18N.digikam.provenance.any;
+      chips.push({
+        id: 'tag_provenance', labelKey: I18N.digikam.tag_provenance, value: this.i18n.t(provenanceKey),
+        clearKeys: ['tag_provenance', 'digikam_catalog', 'digikam_tag_path'],
+      });
+    }
+    if (f.digikam_catalog) {
+      const catalog = this.store.digikamCatalogs().find(row => row.id === f.digikam_catalog);
+      chips.push({
+        id: 'digikam_catalog', labelKey: I18N.digikam.catalog, value: catalog?.label || f.digikam_catalog,
+        clearKeys: ['digikam_catalog', 'digikam_tag_path'],
+      });
+    }
+    if (f.digikam_tag_path) {
+      const branch = this.store.digikamTags().find(row => row.path_key === f.digikam_tag_path);
+      chips.push({
+        id: 'digikam_tag_path', labelKey: I18N.digikam.branch, value: branch?.display_path || f.digikam_tag_path,
+        clearKeys: ['digikam_tag_path'],
+      });
+    }
+    if (f.tag_provenance === 'digikam' && f.digikam_tag_path && !f.digikam_include_descendants) {
+      chips.push({
+        id: 'digikam_include_descendants', labelKey: I18N.digikam.branch_include_descendants, value: '',
+        clearKeys: ['digikam_include_descendants'],
+      });
+    }
     if (f.keyword_branch) chips.push({ id: 'keyword_branch', labelKey: I18N.keyword_hierarchy.title,
       value: f.keyword_branch, clearKeys: ['keyword_branch'] });
     if (f.tag_groups) {

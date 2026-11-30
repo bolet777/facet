@@ -16,7 +16,9 @@ function createCriteria(edition = false) {
  const navigation = new Subject<Event>();
  const filtersSignal=signal<GalleryFilters>({...DEFAULT_FILTERS});
  const personsSignal=signal<{id:number;name:string|null}[]>([]);
- const mockStore={filters:filtersSignal, persons:personsSignal, config:signal<any>(null), pinnedPaths:signal<string[]|null>(null), currentAlbum:signal(null), temporaryReviewQueue:signal(null), gpsLocationName:signal(''), updateFilter:vi.fn(),updateFilters:vi.fn(),resetFilters:vi.fn()};
+ const digikamCatalogs=signal<{id:string;label:string}[]>([]);
+ const digikamTags=signal<{path_key:string;display_path:string;name:string}[]>([]);
+ const mockStore={filters:filtersSignal, persons:personsSignal, digikamCatalogs, digikamTags, config:signal<any>(null), pinnedPaths:signal<string[]|null>(null), currentAlbum:signal(null), temporaryReviewQueue:signal(null), gpsLocationName:signal(''), updateFilter:vi.fn(),updateFilters:vi.fn(),resetFilters:vi.fn()};
  const mockRouter={events:navigation,navigate:vi.fn(),navigateByUrl:vi.fn()};
  const authStatus=signal<object|null>(null);
  const api = { get: vi.fn(() => of([])), post: vi.fn(() => of({})) };
@@ -29,7 +31,7 @@ function createCriteria(edition = false) {
  {provide:I18nService,useValue:{t:(key:string)=>key,translations:signal({}),lang:signal('en'),locale:signal('en')}},
  ]});
  const fixture=TestBed.createComponent(GalleryCriteriaComponent);
- return {app:fixture.componentInstance,fixture,filtersSignal,personsSignal,mockStore,mockRouter,navigation,api,authStatus};
+ return {app:fixture.componentInstance,fixture,filtersSignal,personsSignal,digikamCatalogs,digikamTags,mockStore,mockRouter,navigation,api,authStatus};
 }
 afterEach(()=>TestBed.resetTestingModule());
 describe('zero-star quick refinement', () => {
@@ -195,6 +197,32 @@ describe('activeFilterChips', () => {;
       const chip = (app as any).activeFilterChips().find((c: any) => c.id === 'tag');
       expect(chip).toBeDefined();
       expect(chip?.value).toBe('nature');
+    });
+
+    it('labels digiKam chips with the catalog and display path, and clearing a tight branch turns descendants back on', () => {
+      const { app, filtersSignal, digikamCatalogs, digikamTags, mockStore } = createCriteria();
+      digikamCatalogs.set([{ id: 'cat-a', label: 'Catalog A' }]);
+      digikamTags.set([
+        { path_key: 'architecture', display_path: 'Architecture', name: 'Architecture' },
+        { path_key: 'places\u001farchitecture', display_path: 'Places|Architecture', name: 'Architecture' },
+      ]);
+      filtersSignal.set({
+        ...DEFAULT_FILTERS,
+        tag_provenance: 'digikam',
+        digikam_catalog: 'cat-a',
+        digikam_tag_path: 'places\u001farchitecture',
+        digikam_include_descendants: false,
+      });
+      const chips = (app as any).activeFilterChips() as { id: string; value: string; clearKeys: string[] }[];
+      expect(chips.find(chip => chip.id === 'digikam_catalog')?.value).toBe('Catalog A');
+      expect(chips.find(chip => chip.id === 'digikam_tag_path')?.value).toBe('Places|Architecture');
+      expect(chips.find(chip => chip.id === 'digikam_tag_path')?.value).not.toContain('\u001f');
+      (app as any).clearFilterChip(chips.find(chip => chip.id === 'digikam_include_descendants'));
+      expect(mockStore.updateFilters).toHaveBeenCalledWith({ digikam_include_descendants: true });
+      (app as any).clearFilterChip(chips.find(chip => chip.id === 'tag_provenance'));
+      expect(mockStore.updateFilters).toHaveBeenLastCalledWith({
+        tag_provenance: '', digikam_catalog: '', digikam_tag_path: '', digikam_include_descendants: true,
+      });
     });
 
     it('produces chip for active search filter', () => {

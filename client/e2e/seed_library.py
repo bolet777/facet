@@ -74,13 +74,22 @@ PHOTOS = {
                ('IMG_0902.jpg', '#343a40', 4.0, 1, None)],
     # 14, 17 photo page edits (rating, favourite): a single photo.
     'edit': [('IMG_0600.jpg', '#495057', 5.5, 1, None)],
+    # 31 digiKam provenance. Rows are written into the side tables, not read from a catalog file.
+    'digikam': [('DK_100.jpg', '#1c7ed6', 9.0, 1, None),
+                ('DK_101.jpg', '#f03e3e', 8.0, 1, None),
+                ('DK_102.jpg', '#37b24d', 7.0, 1, None),
+                ('DK_103.jpg', '#f59f00', 6.0, 1, None),
+                ('DK_104.jpg', '#7950f2', 5.0, 1, None)],
+    # One AI-tagged photo outside the folder, so the tag dropdown's library count is not the folder's.
+    'digikam-wide': [('DK_900.jpg', '#868e96', 4.0, 1, None)],
 }
 DATE = {'burst': '2026:01:10 10:00:', 'reuse': '2026:01:11 10:00:', 'lead': '2026:01:12 10:00:',
         'review': '2026:01:13 10:00:', 'filter': '2026:02:14 10:00:', 'cull': '2026:03:15 10:00:',
         'edit': '2026:04:16 10:00:', 'trash': '2026:05:17 10:00:',
-        'people': '2026:06:18 10:00:', 'places': '2026:07:19 10:00:'}
+        'people': '2026:06:18 10:00:', 'places': '2026:07:19 10:00:',
+        'digikam': '2026:11:29 10:00:', 'digikam-wide': '2026:11:29 11:00:'}
 # Folders whose every photo is its own one-photo group (no burst), so Hide bursts folds nothing.
-SOLO = ('review', 'filter', 'edit', 'trash', 'people', 'places')
+SOLO = ('review', 'filter', 'edit', 'trash', 'people', 'places', 'digikam', 'digikam-wide')
 # (folder, file name) -> extra photos columns. Only what a flow filters, sorts or searches on.
 EXTRA = {
     ('filter', 'IMG_0400.jpg'): {'camera_model': 'E2E Alpha', 'iso': 100, 'caption': 'a red kayak on a calm lake'},
@@ -165,6 +174,49 @@ def _seed_folder(conn, folder):
         _seed_people(conn)
 
 
+def _seed_digikam(conn):
+    """Catalog rows for the digikam flow. No digiKam database is opened or created."""
+    from db.digikam import display_path_from_segments, path_key_from_segments
+    arch = path_key_from_segments(['Architecture'])
+    places = path_key_from_segments(['Places'])
+    places_arch = path_key_from_segments(['Places', 'Architecture'])
+    conn.execute(
+        "INSERT OR REPLACE INTO digikam_catalog_sources (catalog_id, label, db_path, root_prefix_map) "
+        "VALUES ('cat-a', 'Catalog A', '', '{}')")
+    definitions = [
+        (arch, 10, 'Architecture', None, display_path_from_segments(['Architecture'])),
+        (places, 20, 'Places', None, display_path_from_segments(['Places'])),
+        (places_arch, 21, 'Architecture', places, display_path_from_segments(['Places', 'Architecture'])),
+    ]
+    for path_key, tag_id, name, parent, display in definitions:
+        conn.execute(
+            "INSERT OR REPLACE INTO digikam_tag_definitions "
+            "(catalog_id, path_key, digi_tag_id, name, name_key, parent_path_key, display_path) "
+            "VALUES ('cat-a', ?, ?, ?, ?, ?, ?)",
+            (path_key, tag_id, name, name.casefold(), parent, display))
+    for folder in ('digikam', 'digikam-wide'):
+        prefix = os.path.join(LIBRARY, folder, '')
+        conn.execute(
+            'DELETE FROM photo_digikam_tag_assignments WHERE substr(photo_path, 1, ?) = ?', (len(prefix), prefix))
+        conn.execute('DELETE FROM photo_tags WHERE substr(photo_path, 1, ?) = ?', (len(prefix), prefix))
+    assigned = {
+        'DK_100.jpg': (arch, 10, display_path_from_segments(['Architecture'])),
+        'DK_102.jpg': (arch, 10, display_path_from_segments(['Architecture'])),
+        'DK_103.jpg': (places_arch, 21, display_path_from_segments(['Places', 'Architecture'])),
+        'DK_104.jpg': (places, 20, display_path_from_segments(['Places'])),
+    }
+    for name, (path_key, tag_id, display) in assigned.items():
+        path = os.path.join(LIBRARY, 'digikam', name)
+        conn.execute(
+            "INSERT INTO photo_digikam_tag_assignments "
+            "(photo_path, catalog_id, path_key, display_path, digi_tag_id) VALUES (?, 'cat-a', ?, ?, ?)",
+            (path, path_key, display, tag_id))
+    for folder, name in (('digikam', 'DK_101.jpg'), ('digikam', 'DK_102.jpg'), ('digikam-wide', 'DK_900.jpg')):
+        path = os.path.join(LIBRARY, folder, name)
+        conn.execute("INSERT INTO photo_tags (photo_path, tag) VALUES (?, 'architecture')", (path,))
+        conn.execute('UPDATE photos SET tags = ? WHERE path = ?', ('architecture', path))
+
+
 def seed(edition_password):
     from db.schema import init_database
     shutil.rmtree(WORK, ignore_errors=True)
@@ -178,6 +230,7 @@ def seed(edition_password):
     conn = sqlite3.connect(DB_PATH)
     for folder in PHOTOS:
         _seed_folder(conn, folder)
+    _seed_digikam(conn)
     conn.commit()
     conn.close()
 
@@ -190,6 +243,8 @@ def reset(folder):
     conn.execute('DELETE FROM photo_ai_edits WHERE substr(edit_path, 1, ?) = ?', (len(prefix), prefix))
     shutil.rmtree(prefix, ignore_errors=True)
     _seed_folder(conn, folder)
+    if folder in ('digikam', 'digikam-wide'):
+        _seed_digikam(conn)
     conn.commit()
     conn.close()
 
