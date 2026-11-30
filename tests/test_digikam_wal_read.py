@@ -6,6 +6,7 @@ import hashlib
 import os
 import sqlite3
 import stat
+import sys
 import tempfile
 from pathlib import Path
 
@@ -29,8 +30,29 @@ def _files(directory: Path) -> dict[str, str]:
     return found
 
 
-def _leftovers() -> set[Path]:
-    return set(Path(tempfile.gettempdir()).glob("facet-sqlite-read-*"))
+def _track_snapshots(monkeypatch) -> list[str]:
+    """Record snapshot directories this process creates.
+
+    A global glob of the temp directory races with the other xdist workers,
+    which create and remove ``facet-sqlite-read-*`` directories of their own.
+    """
+    created: list[str] = []
+    real = tempfile.mkdtemp
+
+    def tracking(*args, **kwargs):
+        path = real(*args, **kwargs)
+        prefix = kwargs.get("prefix", args[1] if len(args) > 1 else None)
+        if isinstance(prefix, str) and prefix.startswith("facet-sqlite-read-"):
+            created.append(path)
+        return path
+
+    monkeypatch.setattr("processing.sqlite_readonly.tempfile.mkdtemp", tracking)
+    return created
+
+
+def _assert_snapshots_removed(created: list[str]) -> None:
+    lingering = [path for path in created if Path(path).exists()]
+    assert lingering == []
 
 
 def _make_table(path: Path, *, journal: str) -> sqlite3.Connection:
@@ -165,6 +187,11 @@ def test_source_directory_need_not_be_writable(tmp_path: Path):
     conn.commit()
     conn.close()
     before = _files(directory)
+    if sys.platform == "win32":
+        # Directory mode bits do not remove the owner's write access on Windows.
+        assert _read_values(db) == ["readable"]
+        assert _files(directory) == before
+        return
     os.chmod(directory, 0o555)
     try:
         assert not os.access(directory, os.W_OK)
@@ -175,54 +202,79 @@ def test_source_directory_need_not_be_writable(tmp_path: Path):
 
 
 def test_unreadable_file_and_missing_journal_fail_explicitly(tmp_path: Path):
-    blocked = tmp_path / "blocked.db"
-    conn = _make_table(blocked, journal="DELETE")
-    conn.execute("INSERT INTO t(v) VALUES ('hidden')")
-    conn.commit()
-    conn.close()
-    os.chmod(blocked, 0)
-    try:
-        with pytest.raises(ConsistentReadError) as denied:
-            open_consistent_readonly(blocked)
-        assert denied.value.reason == "interrupted"
-    finally:
-        os.chmod(blocked, stat.S_IRUSR | stat.S_IWUSR)
+    if sys.platform != "win32":
+        blocked = tmp_path / "blocked.db"
+        conn = _make_table(blocked, journal="DELETE")
+        conn.execute("INSERT INTO t(v) VALUES ('hidden')")
+        conn.commit()
+        conn.close()
+        os.chmod(blocked, 0)
+        try:
+            with pytest.raises(ConsistentReadError) as denied:
+                open_consistent_readonly(blocked)
+            assert denied.value.reason == "interrupted"
+            _no_deletion_proposal(str(denied.value))
+        finally:
+            os.chmod(blocked, stat.S_IRUSR | stat.S_IWUSR)
 
     directory = tmp_path / "missing-wal"
     db = directory / "catalog.db"
     holder = _make_table(db, journal="WAL")
     holder.execute("INSERT INTO t(v) VALUES ('needs-journal')")
     holder.commit()
-    wal = Path(str(db) + "-wal")
     shm = Path(str(db) + "-shm")
     assert shm.exists()
-    wal.unlink()
+    shm_bytes = shm.read_bytes()
+    holder.close()
+    wal = Path(str(db) + "-wal")
+    if wal.exists():
+        wal.unlink()
+    shm.write_bytes(shm_bytes)
     before = _files(directory)
-    try:
-        with pytest.raises(ConsistentReadError) as missing:
-            open_consistent_readonly(db)
-        assert missing.value.reason == "journal_missing"
-        assert _files(directory) == before
-        assert shm.exists()
-    finally:
-        holder.close()
+    with pytest.raises(ConsistentReadError) as missing:
+        open_consistent_readonly(db)
+    assert missing.value.reason == "journal_missing"
+    _no_deletion_proposal(str(missing.value))
+    assert _files(directory) == before
+    assert shm.read_bytes() == shm_bytes
 
 
-def test_truncated_journal_is_not_an_empty_catalog(tmp_path: Path):
+def test_permission_error_does_not_propose_deletion(tmp_path: Path, monkeypatch):
+    blocked = tmp_path / "blocked.db"
+    conn = _make_table(blocked, journal="DELETE")
+    conn.execute("INSERT INTO t(v) VALUES ('hidden')")
+    conn.commit()
+    conn.close()
+    before = _files(tmp_path)
+    real_open = Path.open
+
+    def _deny(self, mode="r", *args, **kwargs):
+        if Path(self).name == blocked.name:
+            raise PermissionError("denied")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", _deny)
+    with pytest.raises(ConsistentReadError) as denied:
+        open_consistent_readonly(blocked)
+    assert denied.value.reason == "interrupted"
+    _no_deletion_proposal(str(denied.value))
+    monkeypatch.undo()
+    assert _files(tmp_path) == before
+
+
+def test_truncated_journal_is_not_an_empty_catalog(tmp_path: Path, monkeypatch):
     db = tmp_path / "torn.db"
     holder = _make_table(db, journal="WAL")
     holder.execute("INSERT INTO t(v) VALUES ('kept')")
     holder.commit()
+    holder.close()
     wal = Path(str(db) + "-wal")
     wal.write_bytes(b"truncated")
-    before = _leftovers()
-    try:
-        with pytest.raises(ConsistentReadError) as torn:
-            open_consistent_readonly(db)
-        assert torn.value.reason == "invalid"
-        assert _leftovers() == before
-    finally:
-        holder.close()
+    created = _track_snapshots(monkeypatch)
+    with pytest.raises(ConsistentReadError) as torn:
+        open_consistent_readonly(db)
+    assert torn.value.reason == "invalid"
+    _assert_snapshots_removed(created)
 
 
 def test_paths_with_spaces_and_accents(tmp_path: Path):
@@ -440,7 +492,7 @@ def test_closed_residual_wal_digikam_catalog_keeps_the_journal(tmp_path: Path):
     assert wal.read_bytes() == wal_bytes
 
 
-def test_invalid_journal_on_a_closed_catalog_is_not_a_deletion_prompt(tmp_path: Path):
+def test_invalid_journal_on_a_closed_catalog_is_not_a_deletion_prompt(tmp_path: Path, monkeypatch):
     db = tmp_path / "torn.db"
     holder = _make_table(db, journal="WAL")
     holder.execute("INSERT INTO t(v) VALUES ('kept')")
@@ -449,14 +501,14 @@ def test_invalid_journal_on_a_closed_catalog_is_not_a_deletion_prompt(tmp_path: 
     wal = Path(str(db) + "-wal")
     wal.write_bytes(b"truncated")
     before = _files(tmp_path)
-    leftovers = _leftovers()
+    created = _track_snapshots(monkeypatch)
     with pytest.raises(ConsistentReadError) as torn:
         open_consistent_readonly(db, require_closed=True)
     assert torn.value.reason == "invalid"
     _no_deletion_proposal(str(torn.value))
     assert wal.read_bytes() == b"truncated"
     assert _files(tmp_path) == before
-    assert _leftovers() == leftovers
+    _assert_snapshots_removed(created)
 
 
 def test_digikam_process_and_uncheckable_state_are_refused(tmp_path: Path, monkeypatch):
@@ -510,10 +562,10 @@ def test_change_during_copy_is_retried_or_refused_without_a_partial_result(tmp_p
         return real_copy(src, dest, expected)
 
     monkeypatch.setattr(reader, "_copy_verified", _partial_then_real)
-    leftovers = _leftovers()
+    created = _track_snapshots(monkeypatch)
     assert _read_values(db) == ["one", "two"]
     assert calls["n"] >= 2
-    assert _leftovers() == leftovers
+    _assert_snapshots_removed(created)
 
     def _always_unstable(src, dest, expected):
         dest.write_bytes(b"partial")
@@ -524,7 +576,7 @@ def test_change_during_copy_is_retried_or_refused_without_a_partial_result(tmp_p
         open_consistent_readonly(db)
     assert busy.value.reason == "busy"
     _no_deletion_proposal(str(busy.value))
-    assert _leftovers() == leftovers
+    _assert_snapshots_removed(created)
 
 
 def _facet_with_photo(tmp_path: Path, name: str = "img.jpg") -> tuple[sqlite3.Connection, Path, dict[str, str]]:
