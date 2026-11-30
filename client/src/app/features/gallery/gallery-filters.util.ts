@@ -313,6 +313,12 @@ export function smartAlbumFilterJson(filters: GalleryFilters): string {
   const filterJson: Record<string, unknown> = { type: filters.type };
   for (const [k, v] of Object.entries(filters)) {
     if (k === 'tag_groups' && !hasTagQuery(String(v))) continue;
+    // The default is descendants on. A truthy check would write `true` into every album,
+    // and a falsy check would drop a deliberate off. Persist false only beside a digiKam branch.
+    if (k === 'digikam_include_descendants') {
+      if (filters.tag_provenance === 'digikam' && filters.digikam_tag_path && v === false) filterJson[k] = false;
+      continue;
+    }
     if (v && v !== '' && !(k === 'person_match' && (!filters.person_id || v === 'all')) && !SMART_ALBUM_EXCLUDE_KEYS.has(k) && !(dropSort && (k === 'sort' || k === 'sort_direction'))) {
       filterJson[k] = v;
     }

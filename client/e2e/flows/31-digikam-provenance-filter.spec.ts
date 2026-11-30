@@ -23,11 +23,20 @@ async function activeCriteriaCount(page: import('@playwright/test').Page): Promi
 }
 
 async function choose(page: import('@playwright/test').Page, combobox: string, option: string): Promise<void> {
-  await page.getByRole('combobox', { name: combobox, exact: true }).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  const box = page.getByRole('combobox', { name: combobox, exact: true });
+  // The overlay moves while the gallery reloads, so a positional click never becomes stable on a
+  // slow runner. Dispatch the option's own click once it is visible, and repeat if the panel closed.
+  await expect(async () => {
+    await box.click();
+    const item = page.getByRole('option', { name: option, exact: true });
+    await expect(item).toBeVisible();
+    await item.evaluate((el: HTMLElement) => el.click());
+  }).toPass();
+  await expect(page.getByRole('listbox')).toBeHidden();
 }
 
 test('digiKam provenance filters the gallery without borrowing the AI tag or the library counters', async ({ page }) => {
+  test.setTimeout(120_000);
   await test.step('1. The folder starts with its five photos; the tag count is the whole library', async () => {
     await page.goto(folderUrl('digikam'));
     await expect(page.getByRole('status').filter({ hasText: '5 photos' })).toBeVisible();

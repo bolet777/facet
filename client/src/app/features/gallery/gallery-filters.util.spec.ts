@@ -329,6 +329,38 @@ describe('smartAlbumFilterJson', () => {
     expect(JSON.parse(smartAlbumFilterJson(reopened))).toEqual(saved);
   });
 
+  it('leaves an album without a digiKam filter free of the descendants default', () => {
+    const saved = JSON.parse(smartAlbumFilterJson(filters({ camera: 'X100V' })));
+    expect(saved).not.toHaveProperty('digikam_include_descendants');
+    expect(saved).not.toHaveProperty('tag_provenance');
+    expect(saved).not.toHaveProperty('digikam_catalog');
+    expect(saved).not.toHaveProperty('digikam_tag_path');
+    const again = JSON.parse(smartAlbumFilterJson(applySavedAlbumFilters(filters(), JSON.stringify(saved), '7')));
+    expect(again).not.toHaveProperty('digikam_include_descendants');
+    expect(again).toEqual(saved);
+  });
+
+  it('keeps descendants on by omission and off as false, and a reload does not rewrite either', () => {
+    const branch = {
+      tag_provenance: 'digikam' as const, digikam_catalog: 'cat-a', digikam_tag_path: 'architecture',
+    };
+    const savedOn = JSON.parse(smartAlbumFilterJson(filters({ ...branch, digikam_include_descendants: true })));
+    expect(savedOn).toMatchObject(branch);
+    expect(savedOn).not.toHaveProperty('digikam_include_descendants');
+    const reopenedOn = applySavedAlbumFilters(filters(), JSON.stringify(savedOn), '7');
+    expect(reopenedOn.digikam_include_descendants).toBe(true);
+    expect(buildApiParams(reopenedOn, false, undefined)['digikam_include_descendants']).toBeUndefined();
+    expect(JSON.parse(smartAlbumFilterJson(reopenedOn))).toEqual(savedOn);
+
+    const savedOff = JSON.parse(smartAlbumFilterJson(filters({ ...branch, digikam_include_descendants: false })));
+    expect(savedOff.digikam_include_descendants).toBe(false);
+    const reopenedOff = applySavedAlbumFilters(filters(), JSON.stringify(savedOff), '7');
+    expect(reopenedOff.digikam_include_descendants).toBe(false);
+    expect(reopenedOff.digikam_tag_path).toBe('architecture');
+    expect(buildApiParams(reopenedOff, false, undefined)['digikam_include_descendants']).toBe('0');
+    expect(JSON.parse(smartAlbumFilterJson(reopenedOff))).toEqual(savedOff);
+  });
+
   it('keeps an ordinary sort', () => {
     const saved = JSON.parse(smartAlbumFilterJson(filters({ sort: 'date_taken', sort_direction: 'ASC' })));
     expect(saved.sort).toBe('date_taken');
