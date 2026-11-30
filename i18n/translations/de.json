@@ -4237,6 +4237,9 @@
     "catalog": "digiKam-Katalog",
     "branch": "digiKam-Zweig",
     "branch_hint": "Pfadschlüssel aus der Importvorschau oder leer für den Tag-Namen",
+    "branch_include_descendants": "Unter-Tags einschließen",
+    "catalog_empty": "Zuerst einen Katalog mit Facet importieren",
+    "tag_pick": "Tag wählen",
     "provenance": {
       "any": "Alle Quellen (Vereinigung)",
       "ai": "Nur KI-Tags",

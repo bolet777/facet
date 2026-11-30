@@ -156,6 +156,17 @@ export interface FilterOption {
   count: number;
 }
 
+export interface DigiKamCatalogOption {
+  id: string;
+  label: string;
+}
+
+export interface DigiKamTagOption {
+  path_key: string;
+  display_path: string;
+  name: string;
+}
+
 export interface PersonOption {
   id: number;
   name: string | null;
@@ -923,6 +934,8 @@ export class GalleryStore {
   readonly cameras = signal<FilterOption[]>([]);
   readonly lenses = signal<FilterOption[]>([]);
   readonly tags = signal<FilterOption[]>([]);
+  readonly digikamCatalogs = signal<DigiKamCatalogOption[]>([]);
+  readonly digikamTags = signal<DigiKamTagOption[]>([]);
   readonly persons = signal<PersonOption[]>([]);
   readonly patterns = signal<FilterOption[]>([]);
   readonly colorTemps = signal<FilterOption[]>([]);
@@ -1729,6 +1742,33 @@ export class GalleryStore {
     if (key === 'person_id' && wasPersonFiltered && !value) {
       this.reloadPersonOptions();
     }
+    if (key === 'tag_provenance') {
+      if (value !== 'digikam') {
+        this.digikamTags.set([]);
+        if (this.filters().digikam_catalog || this.filters().digikam_tag_path) {
+          const nested = this.filters();
+          this.filters.update(current => ({
+            ...current,
+            digikam_catalog: '',
+            digikam_tag_path: '',
+            digikam_include_descendants: true,
+          }));
+          this.journalFilters(nested, this.filters());
+          this.syncUrl();
+        }
+      } else {
+        void this.loadDigiKamCatalogs();
+      }
+    }
+    if (key === 'digikam_catalog') {
+      this.filters.update(current => ({
+        ...current,
+        digikam_tag_path: '',
+        digikam_include_descendants: true,
+      }));
+      this.syncUrl();
+      void this.loadDigiKamTags(String(value));
+    }
   }
 
   /** Update a range filter; reload is debounced so a slider drag fires one request. */
@@ -2016,6 +2056,7 @@ export class GalleryStore {
     this.filterReadCancelled.next();
     this.metricRangesLoad = null;
     this.types.set([]); this.cameras.set([]); this.lenses.set([]); this.tags.set([]);
+    this.digikamCatalogs.set([]); this.digikamTags.set([]);
     this.persons.set([]); this.patterns.set([]); this.colorTemps.set([]); this.hueBuckets.set([]);
     this.metricRanges.set({});
   }
@@ -2098,6 +2139,39 @@ export class GalleryStore {
       .finally(() => { if (this.metricRangesLoad === request) this.metricRangesLoad = null; });
     this.metricRangesLoad = request;
     return request;
+  }
+
+  async loadDigiKamCatalogs(): Promise<void> {
+    this.syncFilterReadScope();
+    const scope = this.filterReadScope;
+    try {
+      const res = await this.fetchFilterOption<{ catalogs: DigiKamCatalogOption[] }>(
+        '/filter_options/digikam_catalogs',
+      );
+      if (!this.currentFilterRead(scope)) return;
+      this.digikamCatalogs.set(res.catalogs ?? []);
+    } catch {
+      if (this.currentFilterRead(scope)) this.digikamCatalogs.set([]);
+    }
+  }
+
+  async loadDigiKamTags(catalogId: string): Promise<void> {
+    this.syncFilterReadScope();
+    const scope = this.filterReadScope;
+    if (!catalogId) {
+      this.digikamTags.set([]);
+      return;
+    }
+    try {
+      const res = await this.fetchFilterOption<{ tags: DigiKamTagOption[] }>(
+        '/filter_options/digikam_tags',
+        { catalog_id: catalogId },
+      );
+      if (!this.currentFilterRead(scope)) return;
+      this.digikamTags.set(res.tags ?? []);
+    } catch {
+      if (this.currentFilterRead(scope)) this.digikamTags.set([]);
+    }
   }
 
   /** Reload person dropdown without filter restriction */

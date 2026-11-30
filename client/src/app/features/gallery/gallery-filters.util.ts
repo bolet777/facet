@@ -68,6 +68,7 @@ export interface GalleryFilters {
   tag_provenance: '' | 'any' | 'ai' | 'manual' | 'digikam';
   digikam_catalog: string;
   digikam_tag_path: string;
+  digikam_include_descendants: boolean;
   tag_groups: string;
   keyword_branch: string;
   score_presence: string;
@@ -440,6 +441,7 @@ export const DEFAULT_FILTERS: GalleryFilters = {
   tag_provenance: '',
   digikam_catalog: '',
   digikam_tag_path: '',
+  digikam_include_descendants: true,
   tag_groups: '',
   keyword_branch: '',
   score_presence: '',
@@ -608,7 +610,12 @@ export function activeFilterKeys(f: GalleryFilters): (keyof GalleryFilters)[] {
     'favorites_only', 'show_rejected', 'blinks_only', 'duplicates_only', 'is_monochrome',
     'manual_faces_need_review', 'faces_need_names',
   ];
-  return [...stringKeys, ...flagKeys].filter(key => key !== 'person_match' && !!f[key] && (key !== 'tag_groups' || hasTagQuery(f.tag_groups)));
+  const digikamBranchTight = f.tag_provenance === 'digikam' && f.digikam_tag_path && !f.digikam_include_descendants;
+  const active = [...stringKeys, ...flagKeys].filter(
+    key => key !== 'person_match' && !!f[key] && (key !== 'tag_groups' || hasTagQuery(f.tag_groups)),
+  );
+  if (digikamBranchTight) active.push('digikam_include_descendants');
+  return active;
 }
 
 /**
@@ -709,6 +716,9 @@ export function applyQueryParams(
   if (params['is_monochrome'] !== undefined) result.is_monochrome = params['is_monochrome'] === 'true';
   if (params['manual_faces_need_review'] !== undefined) result.manual_faces_need_review = params['manual_faces_need_review'] === 'true';
   if (params['faces_need_names'] !== undefined) result.faces_need_names = params['faces_need_names'] === 'true';
+  if (params['digikam_include_descendants'] !== undefined) {
+    result.digikam_include_descendants = !['0', 'false'].includes(params['digikam_include_descendants']);
+  }
   if (params['tooltip_mode'] && TOOLTIP_MODES.includes(params['tooltip_mode'] as TooltipMode)) {
     result.tooltip_mode = params['tooltip_mode'] as TooltipMode;
   }
@@ -778,6 +788,9 @@ export function buildSyncParams(
   if (f.panel_activation !== (defaults?.panel_activation ?? 'both'))
     params['panel_activation'] = f.panel_activation;
   if (f.show_rejected) params['show_rejected'] = 'true';
+  if (f.tag_provenance === 'digikam' && f.digikam_tag_path && !f.digikam_include_descendants) {
+    params['digikam_include_descendants'] = '0';
+  }
   if (f.blinks_only) params['blinks_only'] = 'true';
   if (f.duplicates_only) params['duplicates_only'] = 'true';
   if (f.manual_faces_need_review) params['manual_faces_need_review'] = 'true';
@@ -837,6 +850,9 @@ export function buildApiParams(
   if (f.is_monochrome) params['is_monochrome'] = '1';
   if (f.manual_faces_need_review) params['manual_faces_need_review'] = '1';
   if (f.faces_need_names) params['faces_need_names'] = '1';
+  if (f.tag_provenance === 'digikam' && f.digikam_tag_path && !f.digikam_include_descendants) {
+    params['digikam_include_descendants'] = '0';
+  }
 
   // Semantic search is a filter of `GET /photos`. The threshold travels only when
   // the slider left the server's seed, so the server resolves its own calibrated

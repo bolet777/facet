@@ -267,6 +267,46 @@ def test_missing_catalog_does_not_imply_mass_removal(lib):
     facet.close()
 
 
+def test_same_filename_different_paths_never_cross_assigns(tmp_path):
+    """Path identity is directory + name; basename alone must not link photos."""
+    facet_db = _facet_db(tmp_path)
+    photos_dir = tmp_path / "photos"
+    path_a = str(photos_dir / "a" / "dup.jpg")
+    path_b = str(photos_dir / "b" / "dup.jpg")
+    for p in (path_a, path_b):
+        Path(p).parent.mkdir(parents=True, exist_ok=True)
+        Path(p).write_bytes(b"j")
+    facet = sqlite3.connect(facet_db)
+    _seed_photo(facet, path_a, "")
+    _seed_photo(facet, path_b, "")
+    facet.commit()
+    facet.close()
+
+    dk = _build_digikam_db(tmp_path, tag_specs=[(10, 0, "Architecture")])
+    conn = sqlite3.connect(dk)
+    conn.execute("INSERT INTO Albums(id, albumRoot, relativePath) VALUES (2,1,'a')")
+    conn.execute("INSERT INTO Images(id, album, name, status, category) VALUES (2,2,'dup.jpg',1,1)")
+    conn.commit()
+    conn.close()
+    _assign(dk, 2, 10)
+
+    facet = sqlite3.connect(facet_db)
+    result = import_digikam_tags(
+        facet,
+        catalog_id="vol",
+        catalog_label="Vol",
+        digikam_db_path=str(dk),
+        root_prefix_map={"/Photos/TestVol": str(photos_dir)},
+        dry_run=False,
+    )
+    assert result["added"] == 1
+    rows = facet.execute(
+        "SELECT photo_path FROM photo_digikam_tag_assignments ORDER BY photo_path",
+    ).fetchall()
+    assert [r[0] for r in rows] == [path_a]
+    facet.close()
+
+
 def test_unmapped_root_reports_not_in_facet(tmp_path):
     facet_db = _facet_db(tmp_path)
     dk = _build_digikam_db(tmp_path, tag_specs=[(1, 0, "Architecture")])

@@ -905,9 +905,9 @@ def _compute_metric_ranges():
 @router.get("/digikam_catalogs")
 def digikam_catalogs(user: CurrentUser = Depends(require_authenticated)):
     """Registered digiKam catalog sources that have been imported at least once."""
-    from db.digikam import digikam_tables_present
+    from api.db_helpers import _side_table_available
     with get_db() as conn:
-        if not digikam_tables_present(conn):
+        if not _side_table_available('photo_digikam_tag_assignments', conn):
             return {'catalogs': []}
         rows = conn.execute(
             "SELECT catalog_id, label, db_path FROM digikam_catalog_sources ORDER BY label"
@@ -922,9 +922,9 @@ def digikam_tags(
     user: CurrentUser = Depends(require_authenticated),
 ):
     """Tag tree entries for one digiKam catalog (path_key + display_path)."""
-    from db.digikam import digikam_tables_present
+    from api.db_helpers import _side_table_available
     with get_db() as conn:
-        if not digikam_tables_present(conn):
+        if not _side_table_available('photo_digikam_tag_assignments', conn):
             return {'tags': []}
         if query.strip():
             needle = _like_needle(query)

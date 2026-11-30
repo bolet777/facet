@@ -4235,8 +4235,11 @@
   "digikam": {
     "tag_provenance": "Tag source",
     "catalog": "DigiKam catalog",
-    "branch": "DigiKam branch",
+    "branch": "DigiKam tag",
     "branch_hint": "Path key from import preview, or leave empty to match the tag name",
+    "branch_include_descendants": "Include sub-tags",
+    "catalog_empty": "Import a catalog with Facet first",
+    "tag_pick": "Choose a tag",
     "provenance": {
       "any": "All sources (union)",
       "ai": "AI tags only",

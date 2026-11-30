@@ -11,6 +11,7 @@
   "date_from",
   "date_to",
   "digikam_catalog",
+  "digikam_include_descendants",
   "digikam_tag_path",
   "dir",
   "duplicate_group_id",

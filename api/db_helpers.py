@@ -948,8 +948,8 @@ def _add_tag_provenance_filter(where_clauses, sql_params, params, conn=None) -> 
             where_clauses.append(
                 "EXISTS (SELECT 1 FROM photo_manual_tags m WHERE m.photo_path = photos.path)")
         return True
-    from db.digikam import PATH_KEY_SEP, digikam_tables_present
-    if not digikam_tables_present(conn):
+    from db.digikam import PATH_KEY_SEP
+    if not _side_table_available('photo_digikam_tag_assignments', conn):
         where_clauses.append('0=1')
         return True
     catalog = (params.get('digikam_catalog') or '').strip()
@@ -959,9 +959,14 @@ def _add_tag_provenance_filter(where_clauses, sql_params, params, conn=None) -> 
         clause += " AND a.catalog_id = ?"
         sql_params.append(catalog)
     if branch:
-        from db.manual_tags import escape_like
-        clause += " AND (a.path_key = ? OR a.path_key LIKE ? ESCAPE '\\')"
-        sql_params.extend([branch, escape_like(branch) + PATH_KEY_SEP + '%'])
+        include_desc = (params.get('digikam_include_descendants') or '1').strip()
+        if include_desc in ('0', 'false', 'False'):
+            clause += " AND a.path_key = ?"
+            sql_params.append(branch)
+        else:
+            from db.manual_tags import escape_like
+            clause += " AND (a.path_key = ? OR a.path_key LIKE ? ESCAPE '\\')"
+            sql_params.extend([branch, escape_like(branch) + PATH_KEY_SEP + '%'])
     elif tag:
         clause += (" AND EXISTS (SELECT 1 FROM digikam_tag_definitions d "
                    "WHERE d.catalog_id = a.catalog_id AND d.path_key = a.path_key AND d.name_key = ?)")

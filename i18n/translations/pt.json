@@ -4237,6 +4237,9 @@
     "catalog": "Catálogo digiKam",
     "branch": "Ramo digiKam",
     "branch_hint": "Chave de caminho da pré-visualização ou vazio para o nome",
+    "branch_include_descendants": "Incluir sub-etiquetas",
+    "catalog_empty": "Importe primeiro um catálogo com o Facet",
+    "tag_pick": "Escolher etiqueta",
     "provenance": {
       "any": "Todas as fontes (união)",
       "ai": "Apenas etiquetas IA",

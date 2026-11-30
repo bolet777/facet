@@ -4251,6 +4251,9 @@ export const I18N = {
     catalog: "digikam.catalog",
     branch: "digikam.branch",
     branch_hint: "digikam.branch_hint",
+    branch_include_descendants: "digikam.branch_include_descendants",
+    catalog_empty: "digikam.catalog_empty",
+    tag_pick: "digikam.tag_pick",
     provenance: {
       any: "digikam.provenance.any",
       ai: "digikam.provenance.ai",
