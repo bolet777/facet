@@ -40,6 +40,13 @@ describe('rendered review progress with real store and HTTP', () => {
       request.flush({ types: [], cameras: [], lenses: [], tags: [], persons: [], patterns: [], temps: [], hue_buckets: [], ranges: {} });
     }
     for (const request of http.match('/api/photos/keeper_hints')) request.flush({});
+    for (const request of http.match('/api/digikam/sync/catalogs')) request.flush({ catalogs: [] });
+    for (const request of http.match('/api/digikam/sync/status')) request.flush({ receipts: [] });
+  };
+  const flushDigikamReads = () => {
+    for (const request of http.match(candidate => candidate.url === '/api/digikam/sync/catalogs' || candidate.url === '/api/digikam/sync/status')) {
+      if (!request.cancelled) request.flush(request.request.url.endsWith('/catalogs') ? { catalogs: [] } : { receipts: [] });
+    }
   };
 
   beforeEach(async () => {
@@ -80,6 +87,7 @@ describe('rendered review progress with real store and HTTP', () => {
   });
 
   afterEach(() => {
+    flushDigikamReads();
     fixture.destroy();
     TestBed.resetTestingModule();
     http.verify({ ignoreCancelled: true });

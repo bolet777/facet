@@ -49,6 +49,8 @@ describe('selection, comparison, explicit review and history restore through rea
     http.match(request => request.url.startsWith('/api/filter_options/') || request.url === '/api/type_counts')
       .forEach(request => request.flush({ types: [], cameras: [], lenses: [], tags: [], persons: [], ranges: {} }));
     http.match('/api/photos/keeper_hints').forEach(request => request.flush({}));
+    http.match('/api/digikam/sync/catalogs').forEach(request => request.flush({ catalogs: [] }));
+    http.match('/api/digikam/sync/status').forEach(request => request.flush({ receipts: [] }));
     http.match('/api/photos/review_progress').forEach(request => request.flush({ total: 7, undecided: kept ? 1 : 7, kept: kept ? 6 : 0, rejected: 0 }));
   };
   const render = async () => { harness.detectChanges(); sideData(); await Promise.resolve(); harness.detectChanges(); sideData(); };

@@ -89,7 +89,10 @@ def _wait_job(client, job_id: str) -> dict:
         seen.update(response.json())
         return seen["phase"] != "importing"
 
-    wait_until(finished, timeout=5, message="digiKam sync job did not finish")
+    # The closed-catalog check walks the process table. On the Windows runner
+    # one preview took about 35s, and giving up left that worker holding the
+    # in-process import lock for the next test.
+    wait_until(finished, timeout=90, message="digiKam sync job did not finish")
     return dict(seen)
 
 
@@ -190,6 +193,7 @@ def test_confirm_persists_an_additive_result(edition_client, synced, monkeypatch
     assert job["kept"] == 0
 
     again = edition_client.post("/api/digikam/sync/preview", json={"catalog_id": "temp-cat"})
+    assert again.status_code == 200, again.text
     assert again.json()["would_add"] == 0
     assert again.json()["would_keep"] == 1
     assert again.json()["would_remove"] == 0

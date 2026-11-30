@@ -48,6 +48,8 @@ describe('tag pivots through actual gallery, photo, menus, Router and HTTP', () 
     http.match(request => request.url.startsWith('/api/filter_options/') || request.url === '/api/type_counts')
       .forEach(request => request.flush({ types: [], cameras: [], lenses: [], tags: [], persons: [], ranges: {} }));
     http.match('/api/photos/keeper_hints').forEach(request => request.flush({}));
+    http.match('/api/digikam/sync/catalogs').forEach(request => request.flush({ catalogs: [] }));
+    http.match('/api/digikam/sync/status').forEach(request => request.flush({ receipts: [] }));
     http.match('/api/photos/review_progress').forEach(request => request.flush({ total: 1, undecided: 1, kept: 0, rejected: 0 }));
     http.match(request => request.url === '/api/photo/set').forEach(request => request.flush({ kind: null, members: [] }));
     http.match(request => request.url === '/api/photo/faces').forEach(request => request.flush({ faces: [] }));
