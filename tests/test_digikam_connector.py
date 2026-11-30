@@ -122,7 +122,7 @@ def test_import_preview_and_apply_idempotent(lib):
         dry_run=True,
     )
     assert preview["would_add"] >= 2
-    assert preview["missing_in_facet"] == 0
+    assert preview["not_in_facet"] == {"photos": 0, "assignments": 0}
     assert any(e.get("change") == "add" for e in preview["entries"])
     applied = import_digikam_tags(
         facet,
@@ -320,6 +320,8 @@ def test_unmapped_root_reports_not_in_facet(tmp_path):
         root_prefix_map={},
         dry_run=True,
     )
-    assert result["missing_in_facet"] == 0
+    assert result["not_in_facet"] == {"photos": 0, "assignments": 0}
+    assert result["unmapped_album_roots"]["assignments"] == 1
+    assert result["unmapped_album_roots"]["roots"] == ["/Photos/TestVol"]
     assert result["would_add"] == 0
     facet.close()

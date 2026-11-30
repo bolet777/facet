@@ -25,7 +25,44 @@ from processing.sqlite_readonly import ConsistentReadError, open_consistent_read
 logger = logging.getLogger(__name__)
 
 _PLAN_DETAIL_LIMIT = 200
+_EXCLUDED_TAG_LIMIT = 50
 _DIGIKAM_TABLES = ("AlbumRoots", "Albums", "ImageTags", "Images", "Tags")
+# digiKam TagsCache::propertyNameDigikamInternalTag. Written into user databases;
+# the match is this exact property name, not the tag's display name.
+_INTERNAL_TAG_PROPERTY = "internalTag"
+_AI_QUERY_CHUNK = 400
+
+
+def _catalog_read_message(exc: ConsistentReadError) -> str:
+    """Explain a refused catalog read without asking anyone to delete a journal."""
+    detail = str(exc)
+    if exc.reason == "busy":
+        return (
+            "The digiKam catalog files changed while they were copied, so the snapshot "
+            "was discarded. Quit digiKam completely and retry. Identical fingerprints "
+            "only mean those bytes did not change during the copy; they do not prove "
+            "that no writer exists. Nothing was written beside the catalog, and no "
+            f"journal was removed. Detail: {detail}"
+        )
+    if exc.reason == "writer_active":
+        return (
+            "Refusing to read the digiKam catalog while digiKam is running or a process "
+            "has the catalog open. Quit digiKam completely and retry. A process check on "
+            "this computer is not a guarantee against every possible writer. Nothing was "
+            f"written beside the catalog, and no journal was removed. Detail: {detail}"
+        )
+    if exc.reason == "ambiguous":
+        return (
+            "Refusing to read the digiKam catalog because it is not possible to establish "
+            "that it is closed. Close digiKam and retry once process and file checks can "
+            "run. The catalog was not read. Nothing was written, and no journal was "
+            f"removed. Detail: {detail}"
+        )
+    if exc.reason in {"journal_missing", "invalid", "interrupted"}:
+        return (
+            f"{detail} The reader did not remove or checkpoint any journal."
+        )
+    return detail
 
 
 def open_digikam_catalog(db_path: str | os.PathLike[str]) -> sqlite3.Connection:
@@ -38,14 +75,9 @@ def open_digikam_catalog(db_path: str | os.PathLike[str]) -> sqlite3.Connection:
         raise DigiKamCatalogError(
             f"digiKam database not found: {resolved}", reason="missing")
     try:
-        conn = open_consistent_readonly(resolved)
+        conn = open_consistent_readonly(resolved, require_closed=True)
     except ConsistentReadError as exc:
-        message = str(exc)
-        if exc.reason == "busy":
-            message = (
-                "digiKam catalog changed while it was read. Close digiKam, or leave it "
-                "open without writing, and retry. The catalog files were not modified."
-            )
+        message = _catalog_read_message(exc)
         raise DigiKamCatalogError(message, reason=exc.reason) from exc
     try:
         conn.row_factory = sqlite3.Row
@@ -67,27 +99,136 @@ def open_digikam_catalog(db_path: str | os.PathLike[str]) -> sqlite3.Connection:
         raise
 
 
-def _build_tag_paths(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
-    rows = conn.execute("SELECT id, pid, name FROM Tags").fetchall()
-    if not rows:
-        return {}
+def _load_tags(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
     by_id: dict[int, dict[str, Any]] = {}
-    for row in rows:
-        try:
-            name = normalize_segment(row["name"])
-        except DigiKamCatalogError:
-            logger.warning("Skipping digiKam tag id %s: invalid name", row["id"])
+    for row in conn.execute("SELECT id, pid, name FROM Tags"):
+        by_id[int(row["id"])] = {
+            "id": int(row["id"]),
+            "pid": int(row["pid"] or 0),
+            "name": row["name"] if isinstance(row["name"], str) else "",
+        }
+    return by_id
+
+
+def _internal_marker_ids(conn: sqlite3.Connection) -> tuple[set[int], str]:
+    """Tags digiKam itself marks with the ``internalTag`` property.
+
+    Returns ``(ids, "absent")`` when the catalog has no ``TagProperties`` table.
+    A missing table is not a name search: nothing is excluded. A table that
+    cannot say which tag carries the property fails the read.
+    """
+    tables = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "TagProperties" not in tables:
+        return set(), "absent"
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(TagProperties)")}
+    if not {"tagid", "property"} <= columns:
+        raise DigiKamCatalogError(
+            "TagProperties has no tagid and property columns, so internal tags "
+            "cannot be identified. Nothing was imported.",
+            reason="invalid",
+        )
+    marked = {
+        int(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT tagid FROM TagProperties WHERE property = ?",
+            (_INTERNAL_TAG_PROPERTY,),
+        )
+        if row[0] is not None
+    }
+    return marked, "present"
+
+
+def _exclusion_reasons(by_id: dict[int, dict[str, Any]], marked: set[int]) -> dict[int, str]:
+    """Map each technical tag to ``internal_property`` or ``internal_descendant``.
+
+    A tag is technical when it carries ``internalTag`` or when one of its
+    ancestors does. The tag name is not consulted. A cycle fails the read
+    instead of excluding an arbitrary part of the tree.
+    """
+    reasons: dict[int, str] = {}
+    visiting: set[int] = set()
+
+    def classify(tag_id: int) -> str | None:
+        if tag_id in reasons:
+            return reasons[tag_id]
+        if tag_id in visiting:
+            raise DigiKamCatalogError(
+                "digiKam tag parents form a cycle, so internal tags cannot be "
+                "separated from user tags. Nothing was imported.",
+                reason="invalid",
+            )
+        node = by_id.get(tag_id)
+        if node is None:
+            return None
+        visiting.add(tag_id)
+        parent_reason = None
+        parent_id = node["pid"]
+        if parent_id and parent_id != tag_id and parent_id in by_id:
+            parent_reason = classify(parent_id)
+        visiting.remove(tag_id)
+        if tag_id in marked:
+            reasons[tag_id] = "internal_property"
+            return reasons[tag_id]
+        if parent_reason:
+            reasons[tag_id] = "internal_descendant"
+            return reasons[tag_id]
+        return None
+
+    for tag_id in by_id:
+        classify(tag_id)
+    return reasons
+
+
+def _display_chain(by_id: dict[int, dict[str, Any]], tag_id: int, cache: dict[int, str]) -> str:
+    if tag_id in cache:
+        return cache[tag_id]
+    node = by_id[tag_id]
+    name = " ".join((node["name"] or "").split()) or "(unnamed)"
+    parent_id = node["pid"]
+    if parent_id and parent_id != tag_id and parent_id in by_id:
+        cache[tag_id] = _display_chain(by_id, parent_id, cache) + "|" + name
+    else:
+        cache[tag_id] = name
+    return cache[tag_id]
+
+
+def _empty_reason_counts() -> dict[str, int]:
+    return {
+        "tag_definitions": 0,
+        "assignments": 0,
+        "mapped_assignments": 0,
+        "in_facet_assignments": 0,
+        "not_in_facet_assignments": 0,
+        "unmapped_assignments": 0,
+    }
+
+
+def _build_tag_paths(
+    by_id: dict[int, dict[str, Any]],
+    excluded: set[int],
+) -> dict[int, dict[str, Any]]:
+    usable: dict[int, dict[str, Any]] = {}
+    for tag_id, node in by_id.items():
+        if tag_id in excluded:
             continue
-        by_id[int(row["id"])] = {"id": int(row["id"]), "pid": int(row["pid"] or 0), "name": name}
+        try:
+            name = normalize_segment(node["name"])
+        except DigiKamCatalogError:
+            logger.warning("Skipping digiKam tag id %s: invalid name", tag_id)
+            continue
+        usable[tag_id] = {"id": tag_id, "pid": node["pid"], "name": name}
     cache: dict[int, tuple[list[str], str, str, str | None]] = {}
 
     def resolve(tag_id: int) -> tuple[list[str], str, str, str | None]:
         if tag_id in cache:
             return cache[tag_id]
-        node = by_id.get(tag_id)
+        node = usable.get(tag_id)
         if node is None:
             raise DigiKamCatalogError(f"unknown digiKam tag id {tag_id}")
-        if node["pid"] and node["pid"] in by_id:
+        if node["pid"] and node["pid"] in usable:
             parent_segments, _, _, parent_key = resolve(node["pid"])
             segments = [*parent_segments, node["name"]]
             parent_path_key = parent_key
@@ -100,7 +241,7 @@ def _build_tag_paths(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
         return cache[tag_id]
 
     result: dict[int, dict[str, Any]] = {}
-    for tag_id in by_id:
+    for tag_id in usable:
         segments, path_key, display_path, parent_path_key = resolve(tag_id)
         result[tag_id] = {
             "digi_tag_id": tag_id,
@@ -109,6 +250,7 @@ def _build_tag_paths(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
             "path_key": path_key,
             "display_path": display_path,
             "parent_path_key": parent_path_key,
+            "root_name": segments[0],
         }
     return result
 
@@ -142,9 +284,30 @@ def read_digikam_assignments(
     *,
     prefix_map: dict[str, str],
     catalog_id: str,
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    tag_paths = _build_tag_paths(dk_conn)
-    stats = {"catalog_tags": len(tag_paths), "image_tags": 0, "unmapped_roots": 0, "missing_images": 0}
+    facet_paths: set[str] | None = None,
+    scope_paths: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Read importable assignments and count technical tags that were left out.
+
+    Technical tags are those carrying digiKam's ``internalTag`` property and
+    their descendants. User tags that merely share a name, including ``People``
+    and a tag named ``_Digikam_Internal_Tags_`` outside that tree, stay.
+    """
+    by_id = _load_tags(dk_conn)
+    marked, marker_table = _internal_marker_ids(dk_conn)
+    reasons = _exclusion_reasons(by_id, marked)
+    tag_paths = _build_tag_paths(by_id, set(reasons))
+    reason_counts = {
+        "internal_property": _empty_reason_counts(),
+        "internal_descendant": _empty_reason_counts(),
+    }
+    for tag_id, reason in reasons.items():
+        reason_counts[reason]["tag_definitions"] += 1
+    per_tag_assignments: dict[int, int] = {tag_id: 0 for tag_id in reasons}
+    display_cache: dict[int, str] = {}
+    unmapped_roots: set[str] = set()
+    unmapped_assignments = 0
+    stats: dict[str, Any] = {"image_tag_rows": 0, "marker_table": marker_table}
     assignments: list[dict[str, Any]] = []
     query = """
         SELECT it.tagid, ar.specificPath, alb.relativePath, i.name
@@ -154,29 +317,143 @@ def read_digikam_assignments(
         JOIN AlbumRoots ar ON ar.id = alb.albumRoot
     """
     for row in dk_conn.execute(query):
-        stats["image_tags"] += 1
+        stats["image_tag_rows"] += 1
         tag_id = int(row["tagid"])
+        reason = reasons.get(tag_id)
+        facet_path, path_reason = _resolve_album_path(
+            row["specificPath"], row["relativePath"], row["name"], prefix_map)
+        if reason is not None:
+            bucket = reason_counts[reason]
+            bucket["assignments"] += 1
+            per_tag_assignments[tag_id] = per_tag_assignments.get(tag_id, 0) + 1
+            if facet_path is None:
+                bucket["unmapped_assignments"] += 1
+                continue
+            if scope_paths is not None and facet_path not in scope_paths:
+                continue
+            bucket["mapped_assignments"] += 1
+            if facet_paths is not None and facet_path in facet_paths:
+                bucket["in_facet_assignments"] += 1
+            else:
+                bucket["not_in_facet_assignments"] += 1
+            continue
         tag_info = tag_paths.get(tag_id)
         if tag_info is None:
             continue
-        facet_path, reason = _resolve_album_path(
-            row["specificPath"], row["relativePath"], row["name"], prefix_map)
         if facet_path is None:
-            if reason == "unmapped_album_root":
-                stats["unmapped_roots"] += 1
+            if path_reason == "unmapped_album_root":
+                unmapped_assignments += 1
+                unmapped_roots.add((row["specificPath"] or "").rstrip("/"))
+            continue
+        if scope_paths is not None and facet_path not in scope_paths:
             continue
         assignments.append({
             "catalog_id": catalog_id,
             "facet_path": facet_path,
-            "digi_tag_id": tag_id,
             **tag_info,
         })
+    excluded_tags = []
+    ordered = sorted(
+        reasons.items(),
+        key=lambda item: (_display_chain(by_id, item[0], display_cache), item[0]),
+    )
+    for tag_id, reason in ordered:
+        if len(excluded_tags) >= _EXCLUDED_TAG_LIMIT:
+            break
+        excluded_tags.append({
+            "digi_tag_id": tag_id,
+            "display_path": _display_chain(by_id, tag_id, display_cache),
+            "reason": reason,
+            "assignments": per_tag_assignments.get(tag_id, 0),
+        })
+    stats["unmapped_assignments"] = unmapped_assignments
+    stats["unmapped_roots"] = sorted(unmapped_roots)
+    stats["excluded_internal"] = {
+        "marker_table": marker_table,
+        "tag_definitions": sum(item["tag_definitions"] for item in reason_counts.values()),
+        "assignments": sum(item["assignments"] for item in reason_counts.values()),
+        "mapped_assignments": sum(item["mapped_assignments"] for item in reason_counts.values()),
+        "in_facet_assignments": sum(item["in_facet_assignments"] for item in reason_counts.values()),
+        "not_in_facet_assignments": sum(
+            item["not_in_facet_assignments"] for item in reason_counts.values()),
+        "unmapped_assignments": sum(item["unmapped_assignments"] for item in reason_counts.values()),
+        "reasons": reason_counts,
+        "tags": excluded_tags,
+        "tags_truncated": len(reasons) > len(excluded_tags),
+    }
     return assignments, stats
 
 
 def _plan_entry(entries: list[dict], item: dict) -> None:
     if len(entries) < _PLAN_DETAIL_LIMIT:
         entries.append(item)
+
+
+def _split_ai_tags(tags: str | None) -> set[str]:
+    if not tags:
+        return set()
+    return {part.strip().casefold() for part in str(tags).split(",") if part.strip()}
+
+
+def _ai_tokens_for(conn: sqlite3.Connection, paths: set[str]) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    ordered = list(paths)
+    for start in range(0, len(ordered), _AI_QUERY_CHUNK):
+        chunk = ordered[start:start + _AI_QUERY_CHUNK]
+        placeholders = ",".join("?" * len(chunk))
+        for path, tags in conn.execute(
+            f"SELECT path, tags FROM photos WHERE path IN ({placeholders})",
+            chunk,
+        ):
+            found[path] = _split_ai_tags(tags)
+    return found
+
+
+def _tag_root_summary(
+    assignments: dict[tuple[str, str, str], dict],
+    existing: dict,
+    ai_by_path: dict[str, set[str]],
+) -> list[dict[str, Any]]:
+    """Per root tag: distinct in-library photos, assignments, and AI overlap.
+
+    A nested homonym such as ``Places|Architecture`` is counted under ``Places``,
+    not under the root tag ``Architecture``.
+    """
+    buckets: dict[str, dict[str, Any]] = {}
+    for key, row in assignments.items():
+        name = row["root_name"]
+        bucket = buckets.get(name)
+        if bucket is None:
+            bucket = {"photos": set(), "assignments": 0, "would_add": 0, "would_keep": 0}
+            buckets[name] = bucket
+        bucket["assignments"] += 1
+        bucket["photos"].add(key[0])
+        if key in existing:
+            bucket["would_keep"] += 1
+        else:
+            bucket["would_add"] += 1
+    summary = []
+    for name in sorted(buckets):
+        bucket = buckets[name]
+        token = name.casefold()
+        with_ai = 0
+        with_token = 0
+        for path in bucket["photos"]:
+            tokens = ai_by_path.get(path, set())
+            if tokens:
+                with_ai += 1
+            if token in tokens:
+                with_token += 1
+        summary.append({
+            "name": name,
+            "photos": len(bucket["photos"]),
+            "assignments": bucket["assignments"],
+            "would_add": bucket["would_add"],
+            "would_keep": bucket["would_keep"],
+            "photos_with_ai_tags": with_ai,
+            "photos_with_same_ai_token": with_token,
+        })
+    return summary
 
 
 def import_digikam_tags(
@@ -217,14 +494,25 @@ def import_digikam_tags(
     with closing(dk_conn):
         try:
             catalog_rows, catalog_stats = read_digikam_assignments(
-                dk_conn, prefix_map=root_prefix_map, catalog_id=catalog_id)
+                dk_conn,
+                prefix_map=root_prefix_map,
+                catalog_id=catalog_id,
+                facet_paths=facet_paths,
+                scope_paths=scope,
+            )
         except (DigiKamCatalogError, sqlite3.Error) as exc:
-            return {"error": "catalog_read_failed", "message": str(exc), "partial": True}
+            failure = {"error": "catalog_read_failed", "message": str(exc)}
+            reason = getattr(exc, "reason", None)
+            if reason:
+                failure["reason"] = reason
+            return failure
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%fZ")
     entries: list[dict] = []
     would_add = would_keep = would_remove = 0
-    missing_in_facet = ambiguous = 0
+    missing_assignments = 0
+    missing_paths: set[str] = set()
+    ambiguous_assignments = 0
     catalog_assignments: dict[tuple[str, str, str], dict] = {}
 
     for row in catalog_rows:
@@ -232,7 +520,8 @@ def import_digikam_tags(
         if scope is not None and path not in scope:
             continue
         if path not in facet_paths:
-            missing_in_facet += 1
+            missing_assignments += 1
+            missing_paths.add(path)
             _plan_entry(entries, {
                 "facet_path": path,
                 "display_path": row["display_path"],
@@ -241,7 +530,7 @@ def import_digikam_tags(
             continue
         key = (path, catalog_id, row["path_key"])
         if key in catalog_assignments:
-            ambiguous += 1
+            ambiguous_assignments += 1
             _plan_entry(entries, {"facet_path": path, "display_path": row["display_path"],
                                   "reason": "duplicate_catalog_assignment"})
             continue
@@ -290,6 +579,9 @@ def import_digikam_tags(
                         "change": "remove",
                     })
 
+    useful_photos = {key[0] for key in catalog_assignments}
+    ai_by_path = _ai_tokens_for(facet_conn, useful_photos)
+    excluded = catalog_stats["excluded_internal"]
     result = {
         "dry_run": dry_run,
         "catalog_id": catalog_id,
@@ -297,9 +589,21 @@ def import_digikam_tags(
         "would_add": would_add,
         "would_keep": would_keep,
         "would_remove": would_remove,
-        "missing_in_facet": missing_in_facet,
-        "ambiguous": ambiguous,
-        "catalog_stats": catalog_stats,
+        "photos_with_useful_tag": len(useful_photos),
+        "importable_assignments": would_add + would_keep,
+        "importable_tag_definitions": len({row["path_key"] for row in catalog_assignments.values()}),
+        "not_in_facet": {"photos": len(missing_paths), "assignments": missing_assignments},
+        "unmapped_album_roots": {
+            "roots": catalog_stats["unmapped_roots"],
+            "assignments": catalog_stats["unmapped_assignments"],
+        },
+        "ambiguous_assignments": ambiguous_assignments,
+        "excluded_internal": excluded,
+        "tag_roots": _tag_root_summary(catalog_assignments, existing, ai_by_path),
+        "catalog_stats": {
+            "image_tag_rows": catalog_stats["image_tag_rows"],
+            "marker_table": catalog_stats["marker_table"],
+        },
         "entries": entries,
         "entries_truncated": (would_add + would_remove) > len(entries),
     }
@@ -317,7 +621,7 @@ def import_digikam_tags(
             (catalog_id, catalog_label, str(Path(digikam_db_path).resolve()),
              json.dumps(root_prefix_map, ensure_ascii=False, sort_keys=True), now),
         )
-        tag_defs = {row["path_key"]: row for row in catalog_rows}
+        tag_defs = {row["path_key"]: row for row in catalog_assignments.values()}
         for path_key, row in tag_defs.items():
             facet_conn.execute(
                 "INSERT INTO digikam_tag_definitions"

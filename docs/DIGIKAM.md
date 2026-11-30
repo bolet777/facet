@@ -62,17 +62,30 @@ Preview removals with `--dry-run --reconcile-digikam-tags`. If the catalog file 
 
 Photo detail **Metadata sources** lists digiKam assignments with their hierarchical display path.
 
+## Tags that are not imported
+
+digiKam marks its own technical tags with a `TagProperties` row whose `property` is exactly `internalTag` (`TagsCache::propertyNameDigikamInternalTag`). On a current catalog that set is the root `_Digikam_Internal_Tags_` and the tags digiKam creates under it: color and pick labels, version markers, “Scanned for Faces”, and the history markers. Facet excludes every tag that carries this property, and every descendant of such a tag even when the descendant has no property of its own.
+
+The decision follows the property and the parent chain. It does not search tag names. A tag you created named `_Digikam_Internal_Tags_`, `People`, or `Architecture` is imported when it does not carry `internalTag` and does not sit under a tag that does. Person tags (`person`, `unknownPerson`, `unconfirmedPerson`, `ignoredPerson`) are ordinary tags. A catalog with no `TagProperties` table has no internal-tag marker, so nothing is dropped by name. A `TagProperties` table that has no `tagid` and `property` columns fails the read instead of guessing.
+
+The preview reports excluded tag definitions and assignments apart from the importable ones. Each excluded tag is `internal_property` or `internal_descendant`. `assignments` counts every image-tag row on those tags in the catalog. `mapped_assignments`, `in_facet_assignments`, `not_in_facet_assignments`, and `unmapped_assignments` split that set by album root and by whether the resolved photo is already in Facet. Those are assignment counts. `not_in_facet.photos` and `unmapped_album_roots.roots` are different units (photos, and album-root paths).
+
+`tag_roots` rolls importable in-library assignments up to the top tag name. `Places|Architecture` is counted under `Places`, not under a root tag named `Architecture`. `photos` is distinct photos. `assignments`, `would_add`, and `would_keep` are assignment rows. `photos_with_ai_tags` counts photos that also have an AI tag; `photos_with_same_ai_token` counts those whose AI tags include the root name.
+
 ## Reading the catalog
+
+Quit digiKam completely before a preview or an import. An open, idle digiKam is refused. This version does not read a catalog that a program still has open.
 
 The reader does not open the digiKam file with SQLite. `mode=ro&nolock=1` cannot open a WAL catalog: the WAL index needs a lock, and `nolock` disables it, so SQLite returns `unable to open database file` even after a clean checkpoint with no `-wal` or `-shm` left behind. `immutable=1` is not a fallback. It ignores commits that exist only in the `-wal` file.
 
-A private snapshot is taken instead:
+A private snapshot is taken instead, and only after a closed-catalog check:
 
-- The main file, and the `-wal` file when one exists, must read back identically twice. The copy is kept only when a further read still matches. A copy taken while a writer is changing those files is discarded.
-- SQLite opens that copy with `mode=ro` and `PRAGMA query_only`. It applies committed WAL frames and ignores frames that belong to a transaction that has not committed.
-- The copy lives in a temporary directory and is removed when the connection closes. Nothing is created, deleted, or rewritten beside the source. There is no checkpoint and no journal-mode change.
-- If the files keep changing, the read fails with `catalog_busy`. Close digiKam, or leave it idle, and retry. An idle digiKam (catalog open, no write in progress) can be read.
-- A `-shm` file without a `-wal` file fails with `journal_missing`. A truncated or unreadable journal fails with `invalid` or `interrupted`. Those results have no removal list: reconciliation does not delete assignments when the read did not finish.
+- On this computer, the reader looks for a digiKam or Showfoto process and for any process that has the database, `-wal`, `-shm`, or `-journal` file open. If it finds one, it stops (`writer_active`). If the check cannot be run, it stops (`ambiguous`) and does not fall back to a copy.
+- That check is not a guarantee. It cannot see a writer on another machine, a process that opens the file after the check, or a writer that puts the same bytes back. The fingerprints below are only a change detector for the copy.
+- The main file, and the `-wal` file when one exists, must read back identically across the copy. A copy taken while those bytes change is discarded and retried a bounded number of times. If they never settle, the read fails with `busy` and returns no rows.
+- SQLite opens that copy with `mode=ro` and `PRAGMA query_only`. It applies committed WAL frames, including a residual `-wal` left behind after digiKam has quit, and ignores frames that belong to a transaction that has not committed.
+- The copy lives in a temporary directory and is removed when the connection closes. Nothing is created, deleted, or rewritten beside the source. There is no checkpoint and no journal-mode change. The `-wal` file is left where it is.
+- A `-shm` file without a `-wal` file fails with `journal_missing`. A truncated or unreadable journal fails with `invalid` or `interrupted`. Those results have no removal list and do not ask you to delete the journal: reconciliation does not delete assignments when the read did not finish.
 - A catalog whose tables exist and that really has no assignments is a successful empty read. A file that is not a digiKam database, or a snapshot that fails `PRAGMA quick_check`, is not.
 
 ## Limits

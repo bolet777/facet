@@ -25,8 +25,9 @@ DISPLAY_PATH_SEP = "|"
 class DigiKamCatalogError(ValueError):
     """The digiKam catalog could not be read or interpreted.
 
-    ``reason`` is a stable token (``missing``, ``busy``, ``journal_missing``,
-    ``invalid``, ``interrupted``). A failed read is never an empty catalog.
+    ``reason`` is a stable token (``missing``, ``busy``, ``writer_active``,
+    ``ambiguous``, ``journal_missing``, ``invalid``, ``interrupted``). A failed
+    read is never an empty catalog and never a proposal to delete a journal.
     """
 
     def __init__(self, message: str, *, reason: str = "unavailable") -> None:

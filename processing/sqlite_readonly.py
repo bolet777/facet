@@ -11,11 +11,25 @@ pages underneath it.
 
 This reader never opens the source path with SQLite. It never creates,
 deletes, or rewrites files next to the source, never checkpoints, and never
-changes the source journal mode. A private copy is accepted only when the
-source bytes stay identical across the copy. SQLite then opens that copy,
-applies committed WAL frames, and ignores frames of a transaction that has
-not committed. If the source keeps changing, the read fails with
-``reason="busy"`` instead of returning a partial database.
+changes the source journal mode. A private copy is kept only when the source
+bytes are identical before the copy, in the bytes that were copied, and again
+after the copy. Those fingerprints are a change detector for that window.
+They do not prove that no writer exists: a writer can change the file and
+restore the same bytes, open it after the check, or write from another
+computer. SQLite then opens the copy, applies committed WAL frames, and
+ignores frames of a transaction that has not committed. The source ``-wal``
+is left in place.
+
+If the bytes change during the copy, the attempt is discarded and retried a
+bounded number of times. When they still do not settle, the read fails with
+``reason="busy"`` and returns no database. A partial copy is never returned.
+
+``require_closed=True`` (the digiKam catalog path) additionally refuses when
+a digiKam or Showfoto process is visible, or when any process on this
+computer has the database or its ``-wal``, ``-shm``, or ``-journal`` open.
+If that check cannot be completed, the read fails with ``reason="ambiguous"``
+and does not fall back to copying. Seeing no such process is not a guarantee
+that no writer exists.
 """
 
 from __future__ import annotations
@@ -24,6 +38,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -69,19 +84,262 @@ class SnapshotConnection(sqlite3.Connection):
         return False
 
 
-def open_consistent_readonly(db_path: str | os.PathLike[str]) -> SnapshotConnection:
-    """Return a ``query_only`` connection to a consistent committed snapshot."""
+_DIGIKAM_PROCESS_NAMES = frozenset({
+    "digikam",
+    "digikam.exe",
+    "showfoto",
+    "showfoto.exe",
+})
+
+
+def _is_digikam_process_name(name: str | None) -> bool:
+    if not name:
+        return False
+    return Path(name).name.casefold() in _DIGIKAM_PROCESS_NAMES
+
+
+def _catalog_sidecars(path: Path) -> list[Path]:
+    return [
+        path,
+        Path(str(path) + "-wal"),
+        Path(str(path) + "-shm"),
+        Path(str(path) + "-journal"),
+    ]
+
+
+def _running_digikam() -> tuple[list[tuple[int, str]], str | None]:
+    """Return visible digiKam/Showfoto processes, or an error if the list cannot be read."""
+    try:
+        import psutil
+    except ImportError as exc:
+        return [], f"process list is unavailable ({exc})"
+    found: list[tuple[int, str]] = []
+    try:
+        processes = psutil.process_iter(["pid", "name"])
+    except Exception as exc:  # noqa: BLE001 — any failure here makes the check ambiguous
+        return [], f"process list failed ({exc})"
+    for proc in processes:
+        try:
+            info = proc.info
+            name = info.get("name") or ""
+            pid = info.get("pid")
+        except Exception:  # noqa: BLE001 — one hidden process must not look like a closed catalog
+            continue
+        if isinstance(pid, int) and _is_digikam_process_name(name):
+            found.append((pid, name))
+    return found, None
+
+
+def _holders_from_lsof(paths: list[Path]) -> list[tuple[int, str]]:
+    try:
+        result = subprocess.run(
+            ["lsof", "-n", "-F", "pc", "--", *[str(path) for path in paths]],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ConsistentReadError(
+            f"could not check which processes have the catalog open ({exc})",
+            reason="ambiguous",
+        ) from exc
+    if result.returncode not in (0, 1):
+        detail = (result.stderr or "").strip() or f"exit {result.returncode}"
+        raise ConsistentReadError(
+            f"could not check which processes have the catalog open ({detail})",
+            reason="ambiguous",
+        )
+    # macOS lsof exits 1 when the files exist and no process has them open.
+    if result.returncode == 1 and (result.stderr or "").strip():
+        raise ConsistentReadError(
+            "could not check which processes have the catalog open "
+            f"({result.stderr.strip()})",
+            reason="ambiguous",
+        )
+    holders: dict[int, str] = {}
+    pid: int | None = None
+    for line in result.stdout.splitlines():
+        if not line:
+            continue
+        kind, value = line[0], line[1:]
+        if kind == "p" and value.isdigit():
+            pid = int(value)
+            holders.setdefault(pid, "?")
+        elif kind == "c" and pid is not None:
+            holders[pid] = value or "?"
+    return list(holders.items())
+
+
+def _holders_from_proc(paths: list[Path]) -> list[tuple[int, str]] | None:
+    proc_root = Path("/proc")
+    if not proc_root.is_dir():
+        return None
+    targets = {str(path.resolve()) for path in paths}
+    holders: dict[int, str] = {}
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            command = (entry / "comm").read_text(encoding="utf-8", errors="replace").strip() or "?"
+        except OSError:
+            command = "?"
+        try:
+            fds = list((entry / "fd").iterdir())
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                link = os.readlink(fd)
+            except OSError:
+                continue
+            if not link.startswith("/"):
+                continue
+            try:
+                resolved = str(Path(link).resolve())
+            except OSError:
+                resolved = link
+            if link in targets or resolved in targets:
+                holders[pid] = command
+                break
+    return list(holders.items())
+
+
+def _holders_from_psutil(paths: list[Path]) -> list[tuple[int, str]]:
+    try:
+        import psutil
+    except ImportError as exc:
+        raise ConsistentReadError(
+            f"could not check which processes have the catalog open ({exc})",
+            reason="ambiguous",
+        ) from exc
+    targets = {str(path.resolve()) for path in paths}
+    holders: dict[int, str] = {}
+    inspected = 0
+    denied = 0
+    try:
+        processes = list(psutil.process_iter(["pid", "name"]))
+    except Exception as exc:  # noqa: BLE001
+        raise ConsistentReadError(
+            f"could not check which processes have the catalog open ({exc})",
+            reason="ambiguous",
+        ) from exc
+    for proc in processes:
+        try:
+            files = proc.open_files()
+            inspected += 1
+        except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+            denied += 1
+            continue
+        except Exception as exc:  # noqa: BLE001
+            raise ConsistentReadError(
+                f"could not check which processes have the catalog open ({exc})",
+                reason="ambiguous",
+            ) from exc
+        name = "?"
+        try:
+            name = proc.info.get("name") or proc.name() or "?"
+        except Exception:  # noqa: BLE001
+            name = "?"
+        for opened in files:
+            opened_path = getattr(opened, "path", "") or ""
+            if not opened_path:
+                continue
+            try:
+                resolved = str(Path(opened_path).resolve())
+            except OSError:
+                resolved = opened_path
+            if opened_path in targets or resolved in targets:
+                holders[proc.pid] = name
+                break
+    if inspected == 0 and denied:
+        raise ConsistentReadError(
+            "could not inspect open files of any process",
+            reason="ambiguous",
+        )
+    return list(holders.items())
+
+
+def _open_file_holders(paths: list[Path]) -> list[tuple[int, str]]:
+    existing = [path for path in paths if path.exists()]
+    if not existing:
+        return []
+    if shutil.which("lsof"):
+        return _holders_from_lsof(existing)
+    via_proc = _holders_from_proc(existing)
+    if via_proc is not None:
+        return via_proc
+    return _holders_from_psutil(existing)
+
+
+def _require_closed(path: Path) -> None:
+    """Refuse when digiKam is visible, a file is open, or that cannot be shown.
+
+    An empty result is evidence from this computer only. It is not proof that
+    no writer exists.
+    """
+    digikam, error = _running_digikam()
+    if error:
+        raise ConsistentReadError(
+            "Refusing to read because the process list could not be checked: "
+            f"{error}. Close digiKam and retry once the check can run. "
+            "Nothing was written, and no journal was removed.",
+            reason="ambiguous",
+        )
+    if digikam:
+        listed = ", ".join(f"{name} (pid {pid})" for pid, name in digikam)
+        raise ConsistentReadError(
+            f"digiKam is running: {listed}. Quit it completely and retry. "
+            "Seeing no process is not a guarantee that no other writer exists. "
+            "Nothing was written, and no journal was removed.",
+            reason="writer_active",
+        )
+    holders = _open_file_holders(_catalog_sidecars(path))
+    if holders:
+        listed = ", ".join(f"{name} (pid {pid})" for pid, name in holders)
+        raise ConsistentReadError(
+            f"a process has the catalog open: {listed}. Close it and retry. "
+            "This check does not prove that no other writer exists. "
+            "Nothing was written, and no journal was removed.",
+            reason="writer_active",
+        )
+
+
+def open_consistent_readonly(
+    db_path: str | os.PathLike[str],
+    *,
+    require_closed: bool = False,
+) -> SnapshotConnection:
+    """Return a ``query_only`` connection to a consistent committed snapshot.
+
+    ``require_closed`` refuses a visible digiKam process or any process that
+    has the database files open, and refuses when that check cannot be made.
+    It does not claim those checks see every possible writer.
+    """
     path = Path(db_path).resolve()
     if not path.is_file():
         raise ConsistentReadError(f"database not found: {path}", reason="missing")
     for attempt in range(_ATTEMPTS):
+        if require_closed:
+            _require_closed(path)
         try:
-            return _snapshot(path)
+            conn = _snapshot(path)
         except _Unstable:
             time.sleep(0.02 * (attempt + 1))
+            continue
+        if require_closed:
+            try:
+                _require_closed(path)
+            except ConsistentReadError:
+                conn.close()
+                raise
+        return conn
     raise ConsistentReadError(
-        "the database changed while it was read; a writer is active. "
-        "Pause or close that program and retry. Nothing was written to the source.",
+        "the database files changed during the copy, so the snapshot was discarded. "
+        "Matching fingerprints only show that the bytes stayed the same between reads; "
+        "they do not prove that no writer exists. "
+        "Nothing was written beside the source, and no journal was removed.",
         reason="busy",
     )
 
@@ -161,7 +419,7 @@ def _refuse_inconsistent_companions(path: Path, version: int, wal: Path, journal
         raise ConsistentReadError(
             "the WAL journal is missing while its shared-memory file is present. "
             "Committed frames may exist only in that journal. Close the program "
-            "that has the database open. This reader does not delete -wal or -shm files.",
+            "that has the database open. This reader leaves -wal and -shm files in place.",
             reason="journal_missing",
         )
     if version == 2 and journal_there:

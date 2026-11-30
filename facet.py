@@ -4445,13 +4445,20 @@ def main():
         print(json.dumps(stats, ensure_ascii=False, indent=2))
         if stats.get('error'):
             sys.exit(1)
+        not_in_facet = stats.get('not_in_facet') or {}
+        unmapped = stats.get('unmapped_album_roots') or {}
+        excluded = stats.get('excluded_internal') or {}
         logger.info(
-            "DigiKam tag import%s: +%s kept=%s -%s missing_in_facet=%s",
+            "DigiKam tag import%s: +%s kept=%s -%s photos_with_useful_tag=%s "
+            "not_in_facet_photos=%s unmapped_roots=%s excluded_internal_assignments=%s",
             " preview" if args.dry_run else "",
             stats.get('would_add', stats.get('added', 0)),
             stats.get('would_keep', 0),
             stats.get('would_remove', stats.get('removed', 0)),
-            stats.get('missing_in_facet', 0),
+            stats.get('photos_with_useful_tag', 0),
+            not_in_facet.get('photos', 0),
+            len(unmapped.get('roots') or []),
+            excluded.get('in_facet_assignments', 0),
         )
         exit()
 

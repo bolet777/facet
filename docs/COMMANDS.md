@@ -101,7 +101,7 @@ On a CUDA GPU, once a chunk is decoded the same decode worker starts on the firs
 | `python facet.py --import-sidecars --sidecar-naming basename` | Read `<image>.xmp` (extension removed); refuse shared basenames |
 | `python facet.py --import-sidecars --sidecar-naming auto` | Accept either naming; skip a photo that has both |
 | `python facet.py --import-sidecars --overwrite-manual-gps` | Replace manual GPS already set in Facet with the sidecar's |
-| `python facet.py --import-digikam-tags --dry-run` | Preview digiKam catalog tag assignments from a consistent snapshot; JSON stats, no writes to either database or its directory. Fails if the catalog changes during the read |
+| `python facet.py --import-digikam-tags --dry-run` | Preview digiKam tag assignments. digiKam must be closed. Technical `internalTag` tags and their descendants are excluded; user tags that only share a name are kept. Reads a private snapshot, including a residual `-wal`, and writes nothing beside either database. Stops if a process has the catalog open, if that check cannot be made, or if the files change during the copy |
 | `python facet.py --import-digikam-tags` | Import tag assignments from a digiKam `digikam4.db` into Facet (separate from AI tags); see [DIGIKAM.md](DIGIKAM.md) |
 | `python facet.py --import-digikam-tags /path` | Limit import to Facet photos under a path prefix |
 | `python facet.py --import-digikam-tags --digikam-catalog-id ID --digikam-db FILE` | Stable catalog identity and digiKam database path (overrides `digikam.catalogs` in config) |
