@@ -319,11 +319,11 @@ def read_digikam_assignments(
     for row in dk_conn.execute(query):
         stats["image_tag_rows"] += 1
         tag_id = int(row["tagid"])
-        reason = reasons.get(tag_id)
+        exclusion_reason = reasons.get(tag_id)
         facet_path, path_reason = _resolve_album_path(
             row["specificPath"], row["relativePath"], row["name"], prefix_map)
-        if reason is not None:
-            bucket = reason_counts[reason]
+        if exclusion_reason is not None:
+            bucket = reason_counts[exclusion_reason]
             bucket["assignments"] += 1
             per_tag_assignments[tag_id] = per_tag_assignments.get(tag_id, 0) + 1
             if facet_path is None:
@@ -352,7 +352,7 @@ def read_digikam_assignments(
             "facet_path": facet_path,
             **tag_info,
         })
-    excluded_tags = []
+    excluded_tags: list[dict[str, Any]] = []
     ordered = sorted(
         reasons.items(),
         key=lambda item: (_display_chain(by_id, item[0], display_cache), item[0]),
