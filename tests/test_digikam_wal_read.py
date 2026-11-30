@@ -141,6 +141,72 @@ def test_residual_wal_commit_is_visible_after_the_writer_closes(tmp_path: Path):
     assert wal.read_bytes() == wal_bytes
 
 
+def _empty_wal_leftover(db: Path) -> tuple[Path, Path]:
+    """Return the zero-byte WAL and 32 KiB index a clean close can leave.
+
+    SQLite 3.51 leaves both files after ``backup()`` and ``close()``. A build
+    that deletes them is put back into that same state: an empty WAL has no
+    header and no frames, and the index beside it is the transient ``-shm``.
+    """
+    wal = Path(str(db) + "-wal")
+    shm = Path(str(db) + "-shm")
+    if wal.exists() and wal.stat().st_size != 0:
+        raise AssertionError("the backup left a non-empty WAL")
+    if not wal.exists():
+        wal.write_bytes(b"")
+    if not shm.exists():
+        shm.write_bytes(bytes(32768))
+    return wal, shm
+
+
+def test_sqlite_backup_empty_wal_and_shm_can_be_previewed(tmp_path: Path):
+    directory = tmp_path / "library"
+    directory.mkdir()
+    db = directory / "library.db"
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE t(v TEXT)")
+    conn.execute("INSERT INTO t(v) VALUES ('kept')")
+    conn.commit()
+    conn.close()
+    source = sqlite3.connect(db)
+    backup = sqlite3.connect(directory / "library-backup.db")
+    try:
+        source.backup(backup)
+    finally:
+        backup.close()
+        source.close()
+    wal, shm = _empty_wal_leftover(db)
+    before = _files(directory)
+    assert wal.stat().st_size == 0
+    assert shm.stat().st_size >= 32768
+    with open_consistent_readonly(db) as opened:
+        assert [row[0] for row in opened.execute("SELECT v FROM t")] == ["kept"]
+    with open_consistent_readonly(db, require_closed=True) as opened:
+        assert [row[0] for row in opened.execute("SELECT v FROM t")] == ["kept"]
+    assert _files(directory) == before
+    assert wal.read_bytes() == b""
+
+
+def test_short_nonempty_wal_is_still_truncated(tmp_path: Path, monkeypatch):
+    db = tmp_path / "torn.db"
+    holder = _make_table(db, journal="WAL")
+    holder.execute("INSERT INTO t(v) VALUES ('kept')")
+    holder.commit()
+    holder.close()
+    wal = Path(str(db) + "-wal")
+    wal.write_bytes(b"x" * 31)
+    created = _track_snapshots(monkeypatch)
+    before = _files(tmp_path)
+    with pytest.raises(ConsistentReadError) as torn:
+        open_consistent_readonly(db)
+    assert torn.value.reason == "invalid"
+    _no_deletion_proposal(str(torn.value))
+    assert wal.read_bytes() == b"x" * 31
+    assert _files(tmp_path) == before
+    _assert_snapshots_removed(created)
+
+
 def test_residual_uncommitted_wal_frames_are_not_visible(tmp_path: Path):
     directory = tmp_path / "residual-open-tx"
     db = directory / "catalog.db"

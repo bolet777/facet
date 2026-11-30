@@ -18,7 +18,10 @@ They do not prove that no writer exists: a writer can change the file and
 restore the same bytes, open it after the check, or write from another
 computer. SQLite then opens the copy, applies committed WAL frames, and
 ignores frames of a transaction that has not committed. The source ``-wal``
-is left in place.
+is left in place. A zero-byte ``-wal`` has no 32-byte header and no frames:
+SQLite creates that file when a WAL database is opened, and a clean close
+can leave it and the ``-shm`` index behind. That is not a torn journal.
+A non-empty file shorter than the header still is.
 
 If the bytes change during the copy, the attempt is discarded and retried a
 bounded number of times. When they still do not settle, the read fails with
@@ -411,6 +414,21 @@ def _copy_verified(src: Path, dest: Path, expected: tuple[int, bytes]) -> None:
         raise _Unstable()
 
 
+def _wal_frames(fingerprint: tuple[int, bytes] | None) -> tuple[int, bytes] | None:
+    """Return a WAL fingerprint that can contain frames.
+
+    The WAL header is 32 bytes (SQLite file format, section 4.1). A missing
+    file and a zero-byte file both have no header and no frames. Opening a
+    WAL database creates the zero-byte file before any header is written, and
+    a connection that then closes can leave that file and its ``-shm`` index
+    in place. Committed pages are in the main database. A non-empty file
+    shorter than the header is a torn journal and is not represented here.
+    """
+    if fingerprint is None or fingerprint[0] == 0:
+        return None
+    return fingerprint
+
+
 def _refuse_inconsistent_companions(path: Path, version: int, wal: Path, journal: Path, shm: Path) -> None:
     wal_there = wal.exists()
     shm_there = shm.exists()
@@ -456,7 +474,8 @@ def _snapshot(path: Path) -> SnapshotConnection:
     wal_fp = _stable(wal) if version == 2 and wal.exists() else None
     if version == 2 and wal.exists() and wal_fp is None:
         raise _Unstable()
-    if wal_fp is not None and wal_fp[0] < 32:
+    frames = _wal_frames(wal_fp)
+    if frames is not None and frames[0] < 32:
         raise ConsistentReadError(
             "the WAL journal is truncated", reason="invalid")
 
@@ -469,25 +488,25 @@ def _snapshot(path: Path) -> SnapshotConnection:
     try:
         dest = tmp / path.name
         _copy_verified(path, dest, db_fp)
-        if wal_fp is not None:
+        if frames is not None:
             wal_dest = tmp / (path.name + "-wal")
-            _copy_verified(wal, wal_dest, wal_fp)
+            _copy_verified(wal, wal_dest, frames)
             with wal_dest.open("rb") as handle:
                 magic = int.from_bytes(handle.read(4), "big")
             if magic not in _WAL_MAGIC:
                 raise ConsistentReadError(
                     "the WAL journal is not a SQLite journal", reason="invalid")
-        if _fingerprint(path) != db_fp or _fingerprint(wal) != wal_fp:
+        if _fingerprint(path) != db_fp or _wal_frames(_fingerprint(wal)) != frames:
             raise _Unstable()
         if version != 2 and journal.exists():
+            raise _Unstable()
+        if version != 2 and wal.exists():
             raise _Unstable()
         if version == 2 and shm.exists() and not wal.exists():
             raise ConsistentReadError(
                 "the WAL journal disappeared while it was being read",
                 reason="journal_missing",
             )
-        if (version == 2 and wal.exists()) != (wal_fp is not None):
-            raise _Unstable()
 
         uri = dest.resolve().as_uri() + "?mode=ro"
         conn = sqlite3.connect(uri, uri=True, factory=SnapshotConnection)
