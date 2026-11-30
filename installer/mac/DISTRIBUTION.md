@@ -59,7 +59,7 @@ Référence fonctionnelle webview : commit **`604aa785`**.
 - [ ] **Notarisation** : `notarytool submit` + stapler
 - [ ] Premier DMG ou zip notarisé : `.app` + `Quit Facet.command` (à côté de l'app, dans `/Applications`) + README une page
 
-Sans signature : Gatekeeper bloque ou avertit sur les machines tierces — acceptable seulement en interne.
+Sans signature Developer ID : Gatekeeper bloque ou avertit sur les machines tierces — acceptable seulement en interne. Le build local pose tout de même une signature ad hoc (`codesign --sign -`) : sans elle, le bundle n’est pas scellé, et le lancement depuis le Dock reste bloqué dans l’ouverture du volume de la bibliothèque.
 
 ### 6. Qualité avant proposition upstream
 

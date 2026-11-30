@@ -31,6 +31,8 @@ jobs:
         run: bash installer/mac/verify-launcher-config.sh
       - name: Build a temporary WKWebView bundle
         run: bash installer/mac/build-facet-app.sh "${RUNNER_TEMP}/Facet.app"
+      - name: Ad-hoc signature and main-thread launch
+        run: bash installer/mac/verify-bundle-signature.sh
 
   # Each launcher call (lsof, ps) takes several seconds on a hosted runner, and these
   # checks make dozens, so they run as parallel jobs rather than one 30-minute step.

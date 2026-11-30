@@ -140,6 +140,15 @@ EOF
 
 cp "$SCRIPT_DIR/Facet.icns" "$RES/Facet.icns"
 cp "$SCRIPT_DIR/install.env.example" "$RES/install.env.example"
+
+# swiftc only linker-signs the executable. Left that way, the bundle has no
+# sealed signature, macOS treats it as unsigned, and a Dock launch blocks in
+# open() on the library volume: the privacy prompt cannot finish. This ad-hoc
+# signature identifies the bundle. A Developer ID signature still replaces it
+# for distribution (DISTRIBUTION.md).
+codesign --force --sign - "$DEST"
+codesign --verify --strict "$DEST"
+
 echo "Facet.app (build seulement, non installé) → $DEST"
 echo "Métadonnées À propos : Facet $FACET_VERSION, intégration macOS $MAC_INTEGRATION_VERSION, commit $FACET_COMMIT (arborescence $FACET_BUILD_TREE, $FACET_BUILD_DATE)"
 echo "Pour installer dans /Applications/Facet.app : bash rebuild-deploy-mac.sh"

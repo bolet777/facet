@@ -27,6 +27,7 @@ Ces scripts **ne remplacent pas** un essai dans Facet.app. Ils ne valident pas l
 | `verify-update-recovery.sh` | Bascule interrompue à chaque étape (dont SIGKILL), `--resume`, `--rollback`, modifications locales conservées | Non touchée ; une trentaine de viewers temporaires, ~2 min |
 | `verify-update-guard.sh` | Préparation et bascule d’un clone temporaire | Non touchée ; un viewer temporaire est arrêté |
 | `verify-launcher-isolated.sh` | Verrou, PID stale, volume, échec démarrage, concurrence — base `/tmp`, port 58997 | Non arrêtée ; un second viewer démarre |
+| `verify-bundle-signature.sh` | Bundle temporaire : signature ad hoc scellée, icône, scripts, attente du lanceur hors du thread principal, messages d’erreur de démarrage encore présents | Non touchée |
 | `verify-webview-repro.sh` | Lots, annulation, fichier unique, CSV — bundle temporaire | Non quittée |
 | `verify-launcher.sh` | Cycle run/stop sur la bibliothèque configurée, sans ouvrir le navigateur | **Arrêtée** puis relancée |
 | `verify-launcher-webview.sh` | Modes `ui`/`url` sur cette même bibliothèque | **Arrêtée** puis relancée |
@@ -105,6 +106,33 @@ Les tests manuels ci-dessus ne rejouent pas ces contrôles, et inversement : les
 | Routes de scènes, de groupes de similarité et de couvertures d’albums intelligents | `scenes_*`, `similarity_groups_*`, clés de couverture |
 
 Les contrôles qui ne doivent rien écrire se limitent à `GET /api/access` (403 sans clé), au code HTTP de `/` et à l’état du port ; ils n’ouvrent pas l’interface. Charger la galerie dans Facet.app ou un navigateur rafraîchit ces clés : le noter comme une écriture attendue, pas comme une anomalie. Pour prouver qu’une bibliothèque est inchangée, comparer les tables de données (`photos`, `faces`, `persons`, `user_preferences`) à la sauvegarde plutôt que la somme de contrôle du fichier, qui change dès que le viewer tourne.
+
+### Lancement Dock du 30/11/2026
+
+Le correctif fait deux choses. Le bundle construit reçoit une signature ad hoc scellée : sans elle, macOS traite l’application comme non signée et l’ouverture du volume de la bibliothèque ne revient pas. `applicationDidFinishLaunching` affiche la fenêtre d’attente, puis interroge le lanceur sur une file de fond. L’attente ne bloque plus le thread principal, ce qui laisse la boucle d’événements présenter une demande d’accès au dossier. Les erreurs de démarrage déjà affichées dans la fenêtre (`showError` : serveur arrêté, délai dépassé, clé illisible, URL introuvable) restent en place.
+
+**Validation manuelle de l’utilisateur**, sur l’application installée qui contenait déjà ce correctif, avant son commit :
+
+| Scénario | Résultat |
+|----------|----------|
+| Filtre digiKam | Le filtre fonctionne |
+| Téléchargement | Le téléchargement fonctionne |
+| Cmd+Q | L’application et son serveur quittent |
+| Relance depuis le Dock | L’application se relance |
+
+Ces quatre gestes ne sont pas rejoués par les scripts. Les scripts ne voient ni le filtre, ni le fichier téléchargé, ni le rendu de la fenêtre.
+
+**Contrôles automatisés** (agent, bibliothèques et bundles temporaires, application installée non remplacée par ces scripts) :
+
+```bash
+bash installer/mac/verify-bundle-signature.sh
+bash installer/mac/verify-access-webview.sh
+bash installer/mac/verify-launcher-isolated.sh
+```
+
+`verify-bundle-signature.sh` construit un `Facet.app` hors de `/Applications` et de `~/Applications`, vérifie `codesign --verify --strict`, la signature ad hoc, les ressources scellées, l’icône, les scripts embarqués et le commit embarqué. Il vérifie aussi, dans la source, que `resolveUIMode()` n’est plus appelé sur le chemin synchrone du thread principal et que les messages d’erreur de démarrage sont encore présents. `verify-access-webview.sh` ouvre un bundle temporaire contre un serveur fictif : refus sans clé, galerie atteinte avec la clé. `verify-launcher-isolated.sh` exerce le lancement, l’échec visible (code de sortie non nul, pas de fichier de session), le refus d’arrêter un processus étranger et l’arrêt par SIGTERM du mode `app`, sur une base et un port temporaires. Aucun de ces scripts n’efface les autorisations macOS ni n’ouvre le catalogue digiKam.
+
+Résultat de cette passe, avant le commit : `verify-bundle-signature.sh` 12 contrôles réussis, `verify-access-webview.sh` réussi (refus sans clé, galerie atteinte par `/api/access`, clé inchangée en mode 0600 et absente des journaux), `verify-launcher-isolated.sh` 13 contrôles réussis.
 
 ---
 

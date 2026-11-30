@@ -286,9 +286,27 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
             openAccessRepro()
             return
         }
-        uiMode = resolveUIMode()
+        // Present a window before the launcher opens the library. macOS only
+        // shows the folder-access prompt for a foreground app, and the prompt
+        // needs this run loop. The launcher itself must not be waited on here:
+        // its open() of the volume blocks until that prompt is answered.
+        let wvc = FacetWebViewController()
+        wvc.setRetryHandler { [weak self] in self?.retryLaunch() }
+        webViewController = wvc
+        wvc.showWaiting("Démarrage de Facet…")
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let mode = self.resolveUIMode()
+            DispatchQueue.main.async {
+                self.continueLaunch(mode: mode)
+            }
+        }
+    }
 
-        if uiMode == "webview" {
+    private func continueLaunch(mode: String) {
+        uiMode = mode
+        if uiMode == "webview", webViewController == nil {
             let wvc = FacetWebViewController()
             wvc.setRetryHandler { [weak self] in self?.retryLaunch() }
             webViewController = wvc
@@ -297,8 +315,8 @@ final class FacetAppDelegate: NSObject, NSApplicationDelegate {
 
         if ProcessInfo.processInfo.environment["FACET_BATCH_REPRO"] == "1" {
             let port = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_PORT"] ?? "18765"
-            let mode = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_MODE"] ?? "batch"
-            guard let url = URL(string: "http://127.0.0.1:\(port)/?mode=\(mode)") else {
+            let batchMode = ProcessInfo.processInfo.environment["FACET_BATCH_REPRO_MODE"] ?? "batch"
+            guard let url = URL(string: "http://127.0.0.1:\(port)/?mode=\(batchMode)") else {
                 webViewController?.showError("FACET_BATCH_REPRO : port invalide")
                 return
             }
