@@ -12,11 +12,11 @@ Add one or more catalog entries under `digikam.catalogs` in `scoring_config.json
 "digikam": {
   "catalogs": [
     {
-      "id": "librairie-dk",
-      "label": "Librairie digiKam",
-      "db_path": "/Volumes/Photos/Photos/_Management/DigiKam/digikam4.db",
+      "id": "home-catalog",
+      "label": "Home digiKam",
+      "db_path": "/path/to/digikam4.db",
       "album_root_prefixes": {
-        "/Photos/Librairie_Amateur": "/Volumes/Photos/Photos/Librairie_Amateur"
+        "/photos/library": "/path/to/facet/library"
       }
     }
   ]
@@ -33,19 +33,19 @@ Preview (neither database nor its directory is written; digiKam is read from a p
 ```bash
 python facet.py --db /path/to/facet.db --config /path/to/scoring_config.json \
   --import-digikam-tags --dry-run \
-  --digikam-catalog-id librairie-dk \
+  --digikam-catalog-id home-catalog \
   --digikam-db /path/to/digikam4.db \
-  --digikam-root-map '{"\/Photos\/Librairie_Amateur":"\/Volumes\/Photos\/Photos\/Librairie_Amateur"}'
+  --digikam-root-map '{"/photos/library":"/path/to/facet/library"}'
 ```
 
 Apply (writes Facet DB only, transactional):
 
 ```bash
-python facet.py --db ... --import-digikam-tags \
-  --digikam-catalog-id librairie-dk --digikam-db ...
+python facet.py --db /path/to/facet.db --import-digikam-tags \
+  --digikam-catalog-id home-catalog --digikam-db /path/to/digikam4.db
 ```
 
-Optional scope: `--import-digikam-tags /Volumes/.../2026/04`
+Optional scope: `--import-digikam-tags /path/to/facet/library/2026/04`
 
 Remove Facet assignments that disappeared from the catalog (never touches AI or manual tags):
 
