@@ -4399,7 +4399,10 @@ def main():
         prefix_map: dict[str, str] = {}
         if args.digikam_root_map:
             prefix_map = parse_root_prefix_map(args.digikam_root_map)
-        config = load_resolved(args.config) if args.config else {}
+        # Same resolution as the rest of the CLI, including an omitted --config.
+        # Explicit --digikam-catalog-id, --digikam-db and --digikam-root-map
+        # still win over the catalog entry that resolution finds.
+        config = load_resolved(resolve_scoring_config_path(args.config))
         for entry in digikam_catalogs_from_config(config):
             if catalog_id and entry.get('id') != catalog_id:
                 continue

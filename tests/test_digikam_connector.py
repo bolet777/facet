@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
+import sys
 from pathlib import Path
 
 import pytest
@@ -395,3 +397,158 @@ def test_unmapped_root_reports_not_in_facet(tmp_path):
     assert result["unmapped_album_roots"]["roots"] == ["/Photos/TestVol"]
     assert result["would_add"] == 0
     facet.close()
+
+
+def _catalog_config(catalog_id, db_path, facet_root):
+    return {
+        "digikam": {
+            "catalogs": [{
+                "id": catalog_id,
+                "label": catalog_id,
+                "db_path": db_path,
+                "album_root_prefixes": {"/Photos/TestVol": facet_root},
+            }],
+        },
+    }
+
+
+def _write_config(path: Path, payload: dict) -> None:
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _prepare_cli_library(tmp_path: Path):
+    """A temporary Facet database and a closed digiKam catalog. No real library."""
+    facet_db = _facet_db(tmp_path)
+    photos = tmp_path / "photos"
+    photo = os.path.normpath(str(photos / "2026" / "04" / "img.jpg"))
+    dk = _build_digikam_db(tmp_path, tag_specs=[(10, 0, "Architecture")])
+    _assign(dk, 1, 10)
+    conn = sqlite3.connect(facet_db)
+    try:
+        _seed_photo(conn, photo, "architecture")
+        conn.commit()
+    finally:
+        conn.close()
+    return facet_db, dk, str(photos)
+
+
+def _isolate_cli_config(monkeypatch, tmp_path: Path) -> None:
+    """Keep resolution off the operator's config, catalog and environment."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FACET_CONFIG", raising=False)
+    monkeypatch.delenv("FACET_LICENSING_MODE", raising=False)
+    absent = str(tmp_path / "absent-default.json")
+    monkeypatch.setattr("config.scoring_config.default_config_path", lambda: absent)
+    monkeypatch.setattr("config_resolve.default_config_path", lambda: absent)
+
+
+def _run_digikam_cli(monkeypatch, argv):
+    import facet
+
+    monkeypatch.setattr(sys, "argv", argv)
+    held = []
+    real_acquire = facet.LibraryLock.acquire
+
+    def acquire(self):
+        held.append(self)
+        return real_acquire(self)
+
+    monkeypatch.setattr(facet.LibraryLock, "acquire", acquire)
+    try:
+        try:
+            facet.main()
+        except SystemExit as exc:
+            return exc.code
+        return None
+    finally:
+        for lock in held:
+            lock.release()
+
+
+def _preview_json(code, capsys):
+    assert code in (None, 0)
+    return json.loads(capsys.readouterr().out)
+
+
+def _assert_preview_wrote_nothing(facet_db: Path, dk: Path, facet_before: bytes, dk_names: set[str]) -> None:
+    assert facet_db.read_bytes() == facet_before
+    assert {path.name for path in dk.parent.iterdir() if path.name.startswith("digikam4")} == dk_names
+
+
+def test_cli_finds_catalog_in_resolved_config_without_explicit_flags(tmp_path, monkeypatch, capsys):
+    facet_db, dk, photos = _prepare_cli_library(tmp_path)
+    _write_config(tmp_path / "scoring_config.json", _catalog_config("from-cwd", str(dk), photos))
+    _isolate_cli_config(monkeypatch, tmp_path)
+    before, names = facet_db.read_bytes(), {path.name for path in dk.parent.iterdir() if path.name.startswith("digikam4")}
+
+    code = _run_digikam_cli(monkeypatch, [
+        "facet.py", "--db", str(facet_db), "--import-digikam-tags", "--dry-run",
+    ])
+
+    stats = _preview_json(code, capsys)
+    assert stats["dry_run"] is True
+    assert stats["catalog_id"] == "from-cwd"
+    assert stats["would_add"] >= 1
+    assert stats["not_in_facet"] == {"photos": 0, "assignments": 0}
+    _assert_preview_wrote_nothing(facet_db, dk, before, names)
+
+
+def test_cli_uses_an_explicit_config_file(tmp_path, monkeypatch, capsys):
+    facet_db, dk, photos = _prepare_cli_library(tmp_path)
+    chosen = tmp_path / "chosen.json"
+    _write_config(tmp_path / "scoring_config.json", _catalog_config("decoy", str(tmp_path / "missing.db"), "/wrong"))
+    _write_config(chosen, _catalog_config("chosen", str(dk), photos))
+    _isolate_cli_config(monkeypatch, tmp_path)
+    before = facet_db.read_bytes()
+
+    code = _run_digikam_cli(monkeypatch, [
+        "facet.py", "--db", str(facet_db), "--config", str(chosen),
+        "--import-digikam-tags", "--dry-run",
+    ])
+
+    stats = _preview_json(code, capsys)
+    assert stats["catalog_id"] == "chosen"
+    assert stats["would_add"] >= 1
+    assert not (tmp_path / "missing.db").exists()
+    assert facet_db.read_bytes() == before
+
+
+def test_cli_explicit_arguments_override_the_configured_catalog(tmp_path, monkeypatch, capsys):
+    facet_db, dk, photos = _prepare_cli_library(tmp_path)
+    _write_config(
+        tmp_path / "scoring_config.json",
+        _catalog_config("from-config", str(tmp_path / "other.db"), "/does/not/match"),
+    )
+    _isolate_cli_config(monkeypatch, tmp_path)
+    before, names = facet_db.read_bytes(), {path.name for path in dk.parent.iterdir() if path.name.startswith("digikam4")}
+
+    code = _run_digikam_cli(monkeypatch, [
+        "facet.py", "--db", str(facet_db), "--import-digikam-tags", "--dry-run",
+        "--digikam-catalog-id", "from-cli",
+        "--digikam-db", str(dk),
+        "--digikam-root-map", json.dumps({"/Photos/TestVol": photos}),
+    ])
+
+    stats = _preview_json(code, capsys)
+    assert stats["catalog_id"] == "from-cli"
+    assert stats["would_add"] >= 1
+    assert stats["not_in_facet"] == {"photos": 0, "assignments": 0}
+    assert not (tmp_path / "other.db").exists()
+    _assert_preview_wrote_nothing(facet_db, dk, before, names)
+
+
+def test_cli_names_a_missing_explicit_config(tmp_path, monkeypatch):
+    facet_db, dk, _photos = _prepare_cli_library(tmp_path)
+    missing = tmp_path / "absent.json"
+    _isolate_cli_config(monkeypatch, tmp_path)
+    before, names = facet_db.read_bytes(), {path.name for path in dk.parent.iterdir() if path.name.startswith("digikam4")}
+
+    with pytest.raises(FileNotFoundError, match="Config file not found") as raised:
+        _run_digikam_cli(monkeypatch, [
+            "facet.py", "--db", str(facet_db), "--config", str(missing),
+            "--import-digikam-tags", "--dry-run",
+        ])
+
+    assert str(missing) in str(raised.value)
+    assert "named explicitly" in str(raised.value)
+    _assert_preview_wrote_nothing(facet_db, dk, before, names)
