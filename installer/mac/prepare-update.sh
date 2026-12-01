@@ -25,7 +25,9 @@ Options:
   --commit SHA     Commit amont déjà présent à intégrer. Sans fetch.
   --verify-cmd CMD Commande lancée dans le worktree. Défaut :
                    bash installer/mac/verify-launcher-config.sh
-                   lorsqu'elle existe dans le résultat.
+                   lorsqu'elle existe dans le résultat, suivie de
+                   installer/mac/verify-update-gates.sh (ruff et tests ciblés,
+                   avec FACET_GATE_PYTHON) lorsqu'il existe aussi.
   --continue       Reprend une préparation en conflit, une fois les fichiers
                    résolus et ajoutés (git add) dans le worktree.
   --abort          Abandonne explicitement une préparation et efface son worktree.
@@ -134,6 +136,9 @@ finish() {
   if [[ -z "$VERIFY" ]]; then
     if [[ -f "$DEST/installer/mac/verify-launcher-config.sh" ]]; then
       VERIFY="bash installer/mac/verify-launcher-config.sh"
+      if [[ -f "$DEST/installer/mac/verify-update-gates.sh" ]]; then
+        VERIFY="$VERIFY && bash installer/mac/verify-update-gates.sh"
+      fi
     else
       fail "Précisez --verify-cmd : ce résultat n'a pas de contrôle isolé connu."
     fi

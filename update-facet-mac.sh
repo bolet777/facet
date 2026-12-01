@@ -491,7 +491,8 @@ prepare_merge() {
   fi
   local log rc=0
   log="$(mktemp)"
-  bash "$MAC/prepare-update.sh" --code "$CODE" --dest "$WORK" --remote upstream --branch master >"$log" 2>&1 || rc=$?
+  FACET_GATE_PYTHON="$PY_RESOLVED" \
+    bash "$MAC/prepare-update.sh" --code "$CODE" --dest "$WORK" --remote upstream --branch master >"$log" 2>&1 || rc=$?
   cat "$log"
   rm -f "$log"
   if [[ "$rc" -eq 3 ]]; then
@@ -965,7 +966,8 @@ resume_pipeline() {
       ;;
     conflict)
       local rc=0
-      bash "$MAC/prepare-update.sh" --code "$CODE" --dest "$WORK" --continue || rc=$?
+      FACET_GATE_PYTHON="$PY_RESOLVED" \
+        bash "$MAC/prepare-update.sh" --code "$CODE" --dest "$WORK" --continue || rc=$?
       if [[ "$rc" -eq 3 ]]; then
         exit 3
       fi

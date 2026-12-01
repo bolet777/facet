@@ -81,7 +81,7 @@ S’il y a des modifications locales, les conserver (commit sur une branche, ou 
 
 La récupération des références distantes ne change pas les fichiers servis. La préparation crée un worktree détaché **au HEAD actuel du fork** (`FACET_CODE`, avec l'intégration macOS) et y fusionne l'amont (`upstream/master` par défaut). Le résultat est donc un descendant du commit servi : il contient l'intégration du fork et les changements amont, et `switch-update.sh` peut l'avancer en fast-forward. Ce n'est pas un checkout de `upstream/master`, qui n'a pas notre intégration et dont l'historique diverge.
 
-Le worktree reçoit ensuite la vérification (`verify-launcher-config.sh` du résultat, ou `--verify-cmd`) et la construction du client si `client/` ou `i18n/` diffère du commit servi. `master` n'est pas déplacé, rien n'est poussé, ni vers `upstream` ni vers `origin`.
+Le worktree reçoit ensuite la vérification (`verify-launcher-config.sh` du résultat, puis `verify-update-gates.sh` s'il existe : ruff et tests ciblés des raccordements du fork, avec le Python du clone servi transmis par `FACET_GATE_PYTHON` ; ou `--verify-cmd`) et la construction du client si `client/` ou `i18n/` diffère du commit servi. `master` n'est pas déplacé, rien n'est poussé, ni vers `upstream` ni vers `origin`.
 
 | Situation | Résultat | Code |
 |-----------|----------|------|
@@ -174,6 +174,7 @@ Ils ne font pas `pkill` sur Facet et n’écrivent pas dans `/Applications`.
 | Commande | Effet |
 |----------|--------|
 | `bash installer/mac/verify-launcher-config.sh` | Chemins et clé d’accès, base temporaire. Aucun viewer. |
+| `FACET_GATE_PYTHON=venv/bin/python bash installer/mac/verify-update-gates.sh` | ruff et tests ciblés (digiKam, relink, export viewer, réécriture des chemins, schéma, routes, verrou CLI) sur bases temporaires. Ne remplace pas la CI complète du SHA de fusion. |
 | `bash installer/mac/verify-snapshot.sh` | Sauvegarde d’une bibliothèque fictive, base SQLite incluse. |
 | `bash installer/mac/verify-restore-access.sh` | Restauration fictive. Refuse un bundle qui n’ouvre pas la protection. |
 | `bash installer/mac/verify-restore-path.sh` | Restaurations fictives : base au chemin configuré (nom par défaut, `librairies_scores.db`, espaces, chemins absolus, hors racine), refus sans écrasement, puis instance temporaire démarrée par le vrai lanceur sur la base restaurée, clé d’accès comprise. |
