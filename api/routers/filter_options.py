@@ -910,9 +910,9 @@ def digikam_catalogs(user: CurrentUser = Depends(require_authenticated)):
         if not _side_table_available('photo_digikam_tag_assignments', conn):
             return {'catalogs': []}
         rows = conn.execute(
-            "SELECT catalog_id, label, db_path FROM digikam_catalog_sources ORDER BY label"
+            "SELECT catalog_id, label FROM digikam_catalog_sources ORDER BY label"
         ).fetchall()
-    return {'catalogs': [{'id': r[0], 'label': r[1], 'db_path': r[2]} for r in rows]}
+    return {'catalogs': [{'id': r[0], 'label': r[1]} for r in rows]}
 
 
 @router.get("/digikam_tags")

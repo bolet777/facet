@@ -182,8 +182,11 @@ def test_api_filter_options_lists_catalogs_and_tags(demo_lib):
     app, ctx = _client(db_path)
     with ctx[0], ctx[1], ctx[2], ctx[3], ctx[4], ctx[5], ctx[6], ctx[7]:
         client = TestClient(app)
-        catalogs = client.get("/api/filter_options/digikam_catalogs").json()["catalogs"]
+        response = client.get("/api/filter_options/digikam_catalogs")
+        catalogs = response.json()["catalogs"]
         assert {c["id"] for c in catalogs} == {"cat-a", "cat-b"}
+        assert all(set(c) == {"id", "label"} for c in catalogs)
+        assert str(Path(demo_lib["facet_db"]).parent) not in response.text
         tags = client.get(
             "/api/filter_options/digikam_tags", params={"catalog_id": "cat-a"}
         ).json()["tags"]

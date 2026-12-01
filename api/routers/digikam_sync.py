@@ -186,16 +186,33 @@ def _remember(job_id: str, payload: dict[str, Any]) -> None:
                 _jobs.pop(key, None)
 
 
-def _apply_worker(job_id: str, entry: dict[str, Any]) -> None:
-    catalog_id = str(entry["id"])
-    conn = get_db_connection()
+def _record_failure(conn, catalog_id: str) -> None:
+    if conn.in_transaction:
+        conn.rollback()
     try:
+        _save_receipt(conn, catalog_id, {}, status="error")
+        conn.commit()
+    except sqlite3.Error:
+        if conn.in_transaction:
+            conn.rollback()
+
+
+def _apply_worker(job_id: str, entry: dict[str, Any]) -> None:
+    # The job turns "done" or "error" only after the connection is closed and the
+    # lock released, so a client that sees it finished can start the next run.
+    catalog_id = str(entry["id"])
+    outcome: dict[str, Any] = {
+        "job_id": job_id, "catalog_id": catalog_id, "phase": "error", "error": "import_failed",
+    }
+    conn = None
+    try:
+        conn = get_db_connection()
         conn.execute("BEGIN IMMEDIATE")
         stats = _run_import(conn, entry, dry_run=False)
         summary = _summary(stats)
         _save_receipt(conn, catalog_id, summary, status="success")
         conn.commit()
-        _remember(job_id, {
+        outcome = {
             "job_id": job_id,
             "catalog_id": catalog_id,
             "phase": "done",
@@ -205,37 +222,22 @@ def _apply_worker(job_id: str, entry: dict[str, Any]) -> None:
             "definitions": summary["definitions"],
             "excluded_assignments": summary["excluded_assignments"],
             "error": None,
-        })
+        }
     except HTTPException as exc:
-        if conn.in_transaction:
-            conn.rollback()
-        try:
-            _save_receipt(conn, catalog_id, {}, status="error")
-            conn.commit()
-        except sqlite3.Error:
-            if conn.in_transaction:
-                conn.rollback()
-        _remember(job_id, {
-            "job_id": job_id, "catalog_id": catalog_id, "phase": "error",
-            "error": str(exc.detail),
-        })
+        if conn is not None:
+            _record_failure(conn, catalog_id)
+        outcome["error"] = str(exc.detail)
     except Exception:
         logger.exception("digiKam sync failed for catalog %s", catalog_id)
-        if conn.in_transaction:
-            conn.rollback()
-        try:
-            _save_receipt(conn, catalog_id, {}, status="error")
-            conn.commit()
-        except sqlite3.Error:
-            if conn.in_transaction:
-                conn.rollback()
-        _remember(job_id, {
-            "job_id": job_id, "catalog_id": catalog_id, "phase": "error",
-            "error": "import_failed",
-        })
+        if conn is not None:
+            _record_failure(conn, catalog_id)
     finally:
-        conn.close()
-        _import_lock.release()
+        try:
+            if conn is not None:
+                conn.close()
+        finally:
+            _import_lock.release()
+            _remember(job_id, outcome)
 
 
 @router.get("/catalogs", response_model=SyncCatalogsResponse)
@@ -285,14 +287,18 @@ def sync_status(user: CurrentUser = Depends(require_authenticated)):
 def preview_sync(body: SyncPreviewRequest, user: CurrentUser = Depends(require_edition)):
     entry = _catalog(body.catalog_id)
     _refuse_if_busy()
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         stats = _run_import(conn, entry, dry_run=True)
     finally:
-        if conn.in_transaction:
-            conn.rollback()
-        conn.close()
-        _import_lock.release()
+        try:
+            if conn is not None:
+                if conn.in_transaction:
+                    conn.rollback()
+                conn.close()
+        finally:
+            _import_lock.release()
     summary = _summary(stats)
     return SyncPreview(
         catalog_id=str(entry["id"]),
@@ -317,7 +323,13 @@ def apply_sync(body: SyncPreviewRequest, user: CurrentUser = Depends(require_edi
         "catalog_id": str(entry["id"]),
         "phase": "importing",
     })
-    threading.Thread(target=_apply_worker, args=(job_id, entry), daemon=True).start()
+    try:
+        threading.Thread(target=_apply_worker, args=(job_id, entry), daemon=True).start()
+    except RuntimeError:
+        _import_lock.release()
+        _remember(job_id, {"job_id": job_id, "catalog_id": str(entry["id"]),
+                           "phase": "error", "error": "import_failed"})
+        raise
     return SyncJobStart(job_id=job_id, phase="importing")
 
 

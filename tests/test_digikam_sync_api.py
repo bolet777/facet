@@ -235,6 +235,88 @@ def test_second_import_is_refused_while_one_holds_the_lock(edition_client, synce
         digikam_sync._import_lock.release()
 
 
+def test_job_turns_done_after_commit_close_and_lock_release(synced, monkeypatch):
+    from api.routers import digikam_sync
+
+    closed: list[bool] = []
+    real_connection = digikam_sync.get_db_connection
+
+    def tracked_connection():
+        conn = real_connection()
+        real_close = conn.close
+
+        class Tracked:
+            def __getattr__(self, name):
+                return getattr(conn, name)
+
+            def close(self):
+                closed.append(True)
+                real_close()
+
+        return Tracked()
+
+    def canned(conn, **kwargs):
+        conn.execute(
+            "INSERT INTO photo_digikam_tag_assignments"
+            "(photo_path, catalog_id, path_key, display_path, digi_tag_id) "
+            "VALUES (?, 'temp-cat', 'architecture', 'Architecture', 10)",
+            (synced["photo"],),
+        )
+        return {"added": 1, "would_keep": 0, "removed": 0, "photos_with_useful_tag": 1,
+                "importable_tag_definitions": 1, "excluded_internal": {}}
+
+    seen: list[dict] = []
+    real_remember = digikam_sync._remember
+
+    def spy(job_id, payload):
+        reader = sqlite3.connect(synced["facet_db"])
+        try:
+            committed = reader.execute(
+                "SELECT COUNT(*) FROM photo_digikam_tag_assignments").fetchone()[0]
+            receipt = reader.execute(
+                "SELECT last_attempt_status FROM digikam_sync_receipts").fetchone()
+        finally:
+            reader.close()
+        seen.append({
+            "phase": payload["phase"],
+            "lock_free": not digikam_sync._import_lock.locked(),
+            "closed": bool(closed),
+            "committed": committed,
+            "receipt": receipt[0] if receipt else None,
+        })
+        real_remember(job_id, payload)
+
+    from db.digikam import create_digikam_schema
+    setup = sqlite3.connect(synced["facet_db"])
+    create_digikam_schema(setup)
+    setup.commit()
+    setup.close()
+    monkeypatch.setattr(digikam_sync, "get_db_connection", tracked_connection)
+    monkeypatch.setattr(digikam_sync, "import_digikam_tags", canned)
+    monkeypatch.setattr(digikam_sync, "_remember", spy)
+    assert digikam_sync._import_lock.acquire(blocking=False)
+    digikam_sync._apply_worker("job-done", digikam_sync.configured_catalogs()[0])
+
+    assert seen == [{"phase": "done", "lock_free": True, "closed": True,
+                     "committed": 1, "receipt": "success"}]
+    assert digikam_sync._import_lock.acquire(blocking=False)
+    digikam_sync._import_lock.release()
+
+
+def test_unopenable_database_releases_the_lock(synced, monkeypatch):
+    from api.routers import digikam_sync
+
+    def broken():
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(digikam_sync, "get_db_connection", broken)
+    assert digikam_sync._import_lock.acquire(blocking=False)
+    digikam_sync._apply_worker("job-broken", digikam_sync.configured_catalogs()[0])
+    assert digikam_sync._jobs["job-broken"]["phase"] == "error"
+    assert digikam_sync._import_lock.acquire(blocking=False)
+    digikam_sync._import_lock.release()
+
+
 def test_process_check_is_not_a_request_switch(edition_client):
     """A caller cannot ask the installed server to ignore a running digiKam."""
     router = Path("api/routers/digikam_sync.py").read_text()
