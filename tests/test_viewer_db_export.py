@@ -397,6 +397,27 @@ def test_full_export_carries_manual_provenance_and_person_identity(tmp_path):
                             'JOIN persons p ON f.person_id=p.id').fetchone() == ('full-manual', 1, 0, key)
 
 
+def test_full_export_keeps_digikam_assignments_without_private_catalog_paths(tmp_path):
+    src, out = str(tmp_path / 'source.db'), str(tmp_path / 'viewer.db')
+    _make_source_db(src)
+    with sqlite3.connect(src) as conn:
+        conn.execute("INSERT INTO digikam_catalog_sources (catalog_id, label, db_path, root_prefix_map) "
+                     "VALUES ('cat', 'Catalog', '/private/catalog/digikam4.db', '{\"/DK\": \"/private/photos\"}')")
+        conn.execute("INSERT INTO digikam_tag_definitions (catalog_id, path_key, digi_tag_id, name, name_key, display_path) "
+                     "VALUES ('cat', 'places', 1, 'Places', 'places', 'Places')")
+        conn.execute("INSERT INTO photo_digikam_tag_assignments (photo_path, catalog_id, path_key, display_path, digi_tag_id) "
+                     "VALUES (?, 'cat', 'places', 'Places', 1)", (_A,))
+        conn.execute("INSERT INTO digikam_sync_receipts (catalog_id, last_attempt_status) VALUES ('cat', 'success')")
+    export_viewer_db(src, out, force=True, verbose=False)
+    with sqlite3.connect(out) as conn:
+        assert conn.execute('SELECT catalog_id, label, db_path, root_prefix_map FROM digikam_catalog_sources').fetchall() == [
+            ('cat', 'Catalog', '', '{}')]
+        assert conn.execute('SELECT photo_path, path_key FROM photo_digikam_tag_assignments').fetchall() == [(_A, 'places')]
+        assert conn.execute('SELECT COUNT(*) FROM digikam_tag_definitions').fetchone()[0] == 1
+        assert conn.execute('SELECT COUNT(*) FROM digikam_sync_receipts').fetchone()[0] == 0
+    assert b'/private/catalog' not in Path(out).read_bytes()
+
+
 def test_full_export_deletion_record_overrules_stale_active_row(tmp_path):
     src, out = str(tmp_path / 'source.db'), str(tmp_path / 'viewer.db')
     _make_source_db(src)

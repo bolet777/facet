@@ -1325,7 +1325,7 @@ VIEWER_EXPORT_EXCLUDED_TABLES = ('logical_review_imports', 'logical_asset_import
 
 
 # Private state whose schema remains usable immediately on the destination.
-VIEWER_EXPORT_CLEARED_TABLES = ('photo_metadata_edits', 'saved_places', 'recent_places')
+VIEWER_EXPORT_CLEARED_TABLES = ('photo_metadata_edits', 'saved_places', 'recent_places', 'digikam_sync_receipts')
 
 
 def _omit_private_stack_albums(conn) -> int:
@@ -1517,6 +1517,10 @@ def _prepare_full_viewer_copy(dst_conn, thumbnail_size, verbose, source_db):
     for table in VIEWER_EXPORT_CLEARED_TABLES:
         if table_exists(dst_conn, table):
             dst_conn.execute(f'DELETE FROM {table}')
+    # digiKam catalog labels and tag assignments ship; the source machine's catalog
+    # file and album-root map do not. Imports read those from the config, never here.
+    if table_exists(dst_conn, 'digikam_catalog_sources'):
+        dst_conn.execute("UPDATE digikam_catalog_sources SET db_path = '', root_prefix_map = '{}'")
     dst_conn.commit()
 
     # faces: embedding (NOT NULL constraint — use empty blob), landmark_2d_106

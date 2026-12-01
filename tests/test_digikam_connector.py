@@ -213,7 +213,7 @@ def test_reconcile_removes_only_digikam_assignments(lib):
         dry_run=False,
     )
     conn = sqlite3.connect(lib["dk"])
-    conn.execute("DELETE FROM ImageTags")
+    conn.execute("DELETE FROM ImageTags WHERE tagid = 21")
     conn.commit()
     conn.close()
     preview = import_digikam_tags(
@@ -225,8 +225,9 @@ def test_reconcile_removes_only_digikam_assignments(lib):
         dry_run=True,
         reconcile=True,
     )
-    assert preview["would_remove"] >= 1
-    import_digikam_tags(
+    assert "error" not in preview
+    assert preview["would_remove"] == 1
+    applied = import_digikam_tags(
         facet,
         catalog_id="test-vol",
         catalog_label="Test",
@@ -235,9 +236,78 @@ def test_reconcile_removes_only_digikam_assignments(lib):
         dry_run=False,
         reconcile=True,
     )
-    assert facet.execute("SELECT COUNT(*) FROM photo_digikam_tag_assignments").fetchone()[0] == 0
+    assert applied["removed"] == 1
+    rows = facet.execute("SELECT display_path FROM photo_digikam_tag_assignments").fetchall()
+    assert [r[0] for r in rows] == ["Architecture"]
     tags = facet.execute("SELECT tags FROM photos").fetchone()[0]
     assert "architecture" in tags
+    facet.close()
+
+
+def _reconcile(facet, lib, *, dry_run, prefix=None):
+    return import_digikam_tags(
+        facet,
+        catalog_id="test-vol",
+        catalog_label="Test",
+        digikam_db_path=str(lib["dk"]),
+        root_prefix_map=lib["prefix"] if prefix is None else prefix,
+        dry_run=dry_run,
+        reconcile=True,
+    )
+
+
+def _imported(lib):
+    facet = sqlite3.connect(lib["facet_db"])
+    import_digikam_tags(
+        facet, catalog_id="test-vol", catalog_label="Test", digikam_db_path=str(lib["dk"]),
+        root_prefix_map=lib["prefix"], dry_run=False,
+    )
+    return facet
+
+
+def _count(facet):
+    return facet.execute("SELECT COUNT(*) FROM photo_digikam_tag_assignments").fetchone()[0]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_reconcile_refuses_an_empty_catalog_read(lib, dry_run):
+    facet = _imported(lib)
+    before = _count(facet)
+    conn = sqlite3.connect(lib["dk"])
+    conn.execute("DELETE FROM ImageTags")
+    conn.commit()
+    conn.close()
+    result = _reconcile(facet, lib, dry_run=dry_run)
+    assert result["error"] == "reconcile_refused"
+    assert result["reason"] == "empty_catalog_read"
+    assert _count(facet) == before
+    facet.close()
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_reconcile_refuses_unmapped_album_roots(lib, dry_run):
+    facet = _imported(lib)
+    before = _count(facet)
+    result = _reconcile(facet, lib, dry_run=dry_run, prefix={"/Photos/Other": "/elsewhere"})
+    assert result["error"] == "reconcile_refused"
+    assert result["reason"] == "unmapped_album_roots"
+    assert _count(facet) == before
+    facet.close()
+
+
+def test_reconcile_refuses_a_removal_outside_the_mapped_roots(lib, tmp_path):
+    facet = _imported(lib)
+    outside = str(tmp_path / "elsewhere" / "img.jpg")
+    _seed_photo(facet, outside, "")
+    facet.execute(
+        "INSERT INTO photo_digikam_tag_assignments(photo_path, catalog_id, path_key, display_path, digi_tag_id) "
+        "VALUES (?, 'test-vol', 'architecture', 'Architecture', 10)", (outside,))
+    facet.commit()
+    before = _count(facet)
+    result = _reconcile(facet, lib, dry_run=False)
+    assert result["error"] == "reconcile_refused"
+    assert result["reason"] == "removal_outside_mapped_roots"
+    assert _count(facet) == before
     facet.close()
 
 

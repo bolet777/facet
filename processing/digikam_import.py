@@ -456,6 +456,35 @@ def _tag_root_summary(
     return summary
 
 
+def _reconcile_refusal(
+    removals: list[tuple[str, str, str]],
+    catalog_assignments: dict,
+    catalog_stats: dict[str, Any],
+    ambiguous_assignments: int,
+    root_prefix_map: dict[str, str],
+) -> str | None:
+    """Why removing these assignments cannot be trusted, or None.
+
+    A removal means "digiKam no longer tags this photo". That only holds when every
+    catalog root resolved, the read produced assignments, and the photo lies under
+    a mapped root, so its absence from the read is a real absence.
+    """
+    if not removals:
+        return None
+    if catalog_stats.get("unmapped_assignments"):
+        return "unmapped_album_roots"
+    if ambiguous_assignments:
+        return "ambiguous_assignments"
+    if not catalog_assignments:
+        return "empty_catalog_read"
+    roots = [os.path.normpath(value) for value in root_prefix_map.values() if value]
+    for photo_path, _catalog, _key in removals:
+        if not any(photo_path == root or photo_path.startswith(root.rstrip(os.sep) + os.sep)
+                   for root in roots):
+            return "removal_outside_mapped_roots"
+    return None
+
+
 def import_digikam_tags(
     facet_conn: sqlite3.Connection,
     *,
@@ -607,6 +636,13 @@ def import_digikam_tags(
         "entries": entries,
         "entries_truncated": (would_add + would_remove) > len(entries),
     }
+
+    refusal = _reconcile_refusal(removals, catalog_assignments, catalog_stats,
+                                 ambiguous_assignments, root_prefix_map)
+    if refusal:
+        result["error"] = "reconcile_refused"
+        result["reason"] = refusal
+        return result
 
     if dry_run:
         return result

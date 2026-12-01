@@ -45,7 +45,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-JSON_COLUMNS = [('albums', 'smart_filter_json'), ('scan_runs', 'args_json')]
+JSON_COLUMNS = [('albums', 'smart_filter_json'), ('scan_runs', 'args_json'),
+                ('digikam_catalog_sources', 'root_prefix_map')]
 SEPARATORS = '/\\'
 
 

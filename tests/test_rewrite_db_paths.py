@@ -72,6 +72,24 @@ def test_rewrites_paths_inside_json_columns(library):
     assert args == {'directories': [r'\\NAS\Photos\2024'], 'force': False}
 
 
+def test_digikam_assignments_and_root_map_follow_the_rewrite(library):
+    with sqlite3.connect(library) as conn:
+        conn.execute(
+            "INSERT INTO digikam_catalog_sources (catalog_id, label, db_path, root_prefix_map) "
+            "VALUES ('cat', 'Cat', '/catalogs/digikam4.db', ?)",
+            (json.dumps({'/DK/Root': '/data/photos/2024'}),))
+        conn.execute(
+            "INSERT INTO photo_digikam_tag_assignments (photo_path, catalog_id, path_key, display_path, digi_tag_id) "
+            "VALUES ('/data/photos/2024/trip/a.jpg', 'cat', 'places', 'Places', 1)")
+    _run(library)
+    assert _paths(library, 'SELECT photo_path FROM photo_digikam_tag_assignments') == [
+        r'\\NAS\Photos\2024\trip\a.jpg']
+    assert _paths(library, 'SELECT display_path FROM photo_digikam_tag_assignments') == ['Places']
+    assert json.loads(_paths(library, 'SELECT root_prefix_map FROM digikam_catalog_sources')[0]) == {
+        '/DK/Root': r'\\NAS\Photos\2024'}
+    assert _paths(library, 'SELECT db_path FROM digikam_catalog_sources') == ['/catalogs/digikam4.db']
+
+
 def test_rebuilds_fts_on_the_new_paths(library):
     _run(library)
     with sqlite3.connect(library) as conn:

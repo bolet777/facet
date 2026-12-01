@@ -55,6 +55,17 @@ python facet.py ... --import-digikam-tags --reconcile-digikam-tags ...
 
 Preview removals with `--dry-run --reconcile-digikam-tags`. If the catalog file is missing or unreadable, **no removals are applied**.
 
+A reconcile that would remove assignments is also refused, in the preview and in the apply, with `"error": "reconcile_refused"` and nothing written (not even additions), when the absence cannot be trusted:
+
+| `reason` | Meaning |
+|---|---|
+| `unmapped_album_roots` | A catalog album root has no entry in `album_root_prefixes` / `--digikam-root-map` |
+| `ambiguous_assignments` | The read produced the same assignment twice |
+| `empty_catalog_read` | The read produced no importable assignment at all |
+| `removal_outside_mapped_roots` | A photo to clear lies under none of the mapped Facet roots |
+
+A viewer database export keeps catalog labels, tag definitions and assignments, but clears the catalog file path, the album-root map and the sync receipts. Imports always read those from the config. An incremental export does not update digiKam assignments already in the viewer database.
+
 ## Gallery filters
 
 - **Tag source**: All sources (default union), AI only, manual/sidecar only, digiKam catalog only.
